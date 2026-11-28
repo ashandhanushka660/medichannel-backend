@@ -9,6 +9,10 @@ import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,6 +23,7 @@ import com.medichannel.dto.admin.AdminAppointmentResponse;
 import com.medichannel.dto.appointment.AppointmentBookingRequest;
 import com.medichannel.dto.appointment.AppointmentResponse;
 import com.medichannel.dto.appointment.WalkInBookingRequest;
+import com.medichannel.dto.common.PagedResponse;
 import com.medichannel.dto.doctor.DoctorAppointmentResponse;
 import com.medichannel.dto.queue.CompleteAndAdvanceResponse;
 import com.medichannel.dto.queue.SessionQueueResponse;
@@ -48,12 +53,23 @@ import com.medichannel.security.PatientDataProtectionService;
 @Service
 public class AppointmentService {
 
+    public static final int DEFAULT_PAGE = 0;
+    public static final int DEFAULT_PAGE_SIZE = 25;
+    public static final int MAX_PAGE_SIZE = 100;
+
     private static final List<AppointmentStatus> ACTIVE_STATUSES =
             List.of(
                     AppointmentStatus.BOOKED,
                     AppointmentStatus.CHECKED_IN,
                     AppointmentStatus.ARRIVED,
                     AppointmentStatus.IN_CONSULTATION
+            );
+
+    private static final List<AppointmentStatus> CLOSED_HISTORY_STATUSES =
+            List.of(
+                    AppointmentStatus.COMPLETED,
+                    AppointmentStatus.CANCELLED,
+                    AppointmentStatus.NO_SHOW
             );
 
     private final AppointmentRepository appointmentRepository;
@@ -323,6 +339,53 @@ public class AppointmentService {
                 .toList();
     }
 
+    public void validatePagination(int page, int size) {
+        if (page < 0) {
+            throw new IllegalArgumentException("Page index must not be negative.");
+        }
+        if (size <= 0) {
+            throw new IllegalArgumentException("Page size must be greater than zero.");
+        }
+        if (size > MAX_PAGE_SIZE) {
+            throw new IllegalArgumentException(
+                    "Page size must not exceed " + MAX_PAGE_SIZE + "."
+            );
+        }
+    }
+
+    // GET: List all actionable/upcoming appointments for the authenticated customer.
+    @Transactional(readOnly = true)
+    public List<AppointmentResponse> getMyActiveAppointments(UUID userId) {
+        getEligiblePatient(userId);
+
+        return appointmentRepository
+                .findActiveByPatientUserId(userId, ACTIVE_STATUSES)
+                .stream()
+                .map(this::toResponse)
+                .toList();
+    }
+
+    // GET: Paginated closed appointment history for the authenticated customer.
+    @Transactional(readOnly = true)
+    public PagedResponse<AppointmentResponse> getMyAppointmentHistory(
+            UUID userId,
+            int page,
+            int size
+    ) {
+        validatePagination(page, size);
+        getEligiblePatient(userId);
+
+        Pageable pageable = PageRequest.of(page, size);
+        Page<Appointment> appointments = appointmentRepository
+                .findHistoryByPatientUserId(
+                        userId,
+                        CLOSED_HISTORY_STATUSES,
+                        pageable
+                );
+
+        return PagedResponse.from(appointments.map(this::toResponse));
+    }
+
     // GET: Retrieve one appointment belonging to the authenticated customer.
     @Transactional(readOnly = true)
     public AppointmentResponse getMyAppointment(
@@ -555,11 +618,11 @@ public class AppointmentService {
                 appointment
         );
 
-        notificationService.create(
+        notificationService.createOnceForAppointment(
                 saved.getSession().getDoctor().getUser().getId(),
                 NotificationType.APPOINTMENT_ARRIVED,
                 "Patient checked in",
-                "The patient for appointment #"
+                "Your patient for appointment #"
                         + saved.getAppointmentNumber()
                         + " has checked in and is waiting for arrival confirmation.",
                 saved.getId()
@@ -582,6 +645,65 @@ public class AppointmentService {
     // =========================================================
     // Doctor consultation portal
     // =========================================================
+
+    // GET: Paginated closed appointment history for the authenticated doctor.
+    @Transactional(readOnly = true)
+    public PagedResponse<DoctorAppointmentResponse> getDoctorAppointmentHistory(
+            UUID doctorUserId,
+            int page,
+            int size,
+            AppointmentStatus status,
+            LocalDate date
+    ) {
+        validatePagination(page, size);
+
+        if (status != null && !CLOSED_HISTORY_STATUSES.contains(status)) {
+            return new PagedResponse<>(List.of(), page, size, 0, 0, true, true);
+        }
+
+        Pageable pageable = PageRequest.of(page, size);
+        Page<Appointment> appointments = appointmentRepository
+                .findHistoryByDoctorUserId(
+                        doctorUserId,
+                        CLOSED_HISTORY_STATUSES,
+                        status,
+                        date,
+                        pageable
+                );
+
+        return PagedResponse.from(appointments.map(this::toDoctorResponse));
+    }
+
+    // GET: List all active/actionable appointments for the authenticated doctor.
+    @Transactional(readOnly = true)
+    public List<DoctorAppointmentResponse> getDoctorActiveAppointments(
+            UUID doctorUserId,
+            UUID sessionId
+    ) {
+        if (sessionId != null) {
+            DoctorSession session = doctorSessionRepository
+                    .findByIdAndDoctor_User_Id(sessionId, doctorUserId)
+                    .orElseThrow(() -> new ResourceNotFoundException(
+                            "Doctor session was not found."
+                    ));
+
+            return appointmentRepository
+                    .findBySession_IdAndDoctorHiddenAtIsNullOrderByAppointmentNumberAsc(session.getId())
+                    .stream()
+                    .filter(a -> ACTIVE_STATUSES.contains(a.getStatus()))
+                    .map(this::toDoctorResponse)
+                    .toList();
+        }
+
+        return appointmentRepository
+                .findAllBySession_Doctor_User_IdAndStatusInAndDoctorHiddenAtIsNullOrderBySession_SessionDateAscSession_StartTimeAscAppointmentNumberAsc(
+                        doctorUserId,
+                        ACTIVE_STATUSES
+                )
+                .stream()
+                .map(this::toDoctorResponse)
+                .toList();
+    }
 
     @Transactional(readOnly = true)
     public List<DoctorAppointmentResponse> getDoctorAppointments(
@@ -694,11 +816,11 @@ public class AppointmentService {
         String when = appointment.getSession().getSessionDate()
                 + " at " + appointment.getSession().getStartTime();
 
-        notificationService.create(
+        notificationService.createOnceForAppointment(
                 appointment.getPatient().getUser().getId(),
                 NotificationType.APPOINTMENT_BOOKED,
                 "Appointment Accepted",
-                "The doctor has accepted your appointment on " + when + ". Make sure to be ready on time.",
+                "Your appointment has been accepted by the doctor for " + when + ". Payment is now available.",
                 appointment.getId()
         );
 
@@ -762,11 +884,11 @@ public class AppointmentService {
         String when = appointment.getSession().getSessionDate()
                 + " at " + appointment.getSession().getStartTime();
 
-        notificationService.create(
+        notificationService.createOnceForAppointment(
                 appointment.getPatient().getUser().getId(),
                 NotificationType.APPOINTMENT_CANCELLED,
                 "Appointment Declined",
-                "The doctor was unable to accept your appointment on " + when + ". Please book another session.",
+                "Your appointment could not be accepted for " + when + ". Please book another session.",
                 appointment.getId()
         );
 
@@ -886,10 +1008,10 @@ public class AppointmentService {
                 appointment
         );
 
-        notificationService.create(
+        notificationService.createOnceForAppointment(
                 saved.getPatient().getUser().getId(),
                 NotificationType.APPOINTMENT_ARRIVED,
-                "You are checked in",
+                "Arrival recorded",
                 "Your arrival for appointment #"
                         + saved.getAppointmentNumber()
                         + " has been recorded.",
@@ -944,10 +1066,10 @@ public class AppointmentService {
                 appointment
         );
 
-        notificationService.create(
+        notificationService.createOnceForAppointment(
                 saved.getPatient().getUser().getId(),
                 NotificationType.APPOINTMENT_ARRIVED,
-                "You are checked in",
+                "Arrival recorded",
                 "Your arrival for appointment #"
                         + saved.getAppointmentNumber()
                         + " has been recorded.",
@@ -959,6 +1081,16 @@ public class AppointmentService {
                 "Appointment arrived",
                 "Arrival confirmed by reception (appointmentId=" + saved.getId() + ")",
                 null,
+                saved.getId()
+        );
+
+        notificationService.createOnceForAppointment(
+                saved.getSession().getDoctor().getUser().getId(),
+                NotificationType.APPOINTMENT_ARRIVED,
+                "Patient arrived",
+                "Your patient for appointment #"
+                        + saved.getAppointmentNumber()
+                        + " has arrived.",
                 saved.getId()
         );
 
@@ -1016,11 +1148,15 @@ public class AppointmentService {
                 appointment
         );
 
-        notificationService.create(
+        String startedMessage = physical
+                ? "Your consultation has started. Please proceed to the consultation room."
+                : "Your online consultation is ready. You can join now.";
+
+        notificationService.createOnceForAppointment(
                 saved.getPatient().getUser().getId(),
                 NotificationType.CONSULTATION_STARTED,
                 "Consultation started",
-                "Your consultation has started. You can now use the consultation chat.",
+                startedMessage,
                 saved.getId()
         );
 
@@ -1120,7 +1256,7 @@ public class AppointmentService {
                 appointment
         );
 
-        notificationService.create(
+        notificationService.createOnceForAppointment(
                 saved.getPatient().getUser().getId(),
                 NotificationType.CONSULTATION_COMPLETED,
                 "Consultation completed",
@@ -1161,7 +1297,7 @@ public class AppointmentService {
                 appointment
         );
 
-        notificationService.create(
+        notificationService.createOnceForAppointment(
                 saved.getPatient().getUser().getId(),
                 NotificationType.APPOINTMENT_CANCELLED,
                 "Appointment marked as no-show",
@@ -1223,7 +1359,7 @@ public class AppointmentService {
                 appointment
         );
 
-        notificationService.create(
+        notificationService.createOnceForAppointment(
                 completed.getPatient().getUser().getId(),
                 NotificationType.CONSULTATION_COMPLETED,
                 "Consultation completed",
@@ -1270,7 +1406,7 @@ public class AppointmentService {
                     // RT-04: being called is distinct from the
                     // CONSULTATION_STARTED notification sent by the
                     // explicit start endpoint.
-                    notificationService.create(
+                    notificationService.createOnceForAppointment(
                             started.getPatient().getUser().getId(),
                             NotificationType.CALLED,
                             "You are next",
@@ -1450,8 +1586,10 @@ public class AppointmentService {
     private void notifyAppointmentBooked(Appointment appointment) {
         String when = appointment.getSession().getSessionDate()
                 + " at " + appointment.getSession().getStartTime();
+        String consultationTypeLabel = appointment.getSession().getConsultationType()
+                == ConsultationType.ONLINE ? "online" : "physical";
 
-        notificationService.create(
+        notificationService.createOnceForAppointment(
                 appointment.getPatient().getUser().getId(),
                 NotificationType.APPOINTMENT_BOOKED,
                 "Appointment booked",
@@ -1461,11 +1599,11 @@ public class AppointmentService {
                 appointment.getId()
         );
 
-        notificationService.create(
+        notificationService.createOnceForAppointment(
                 appointment.getSession().getDoctor().getUser().getId(),
                 NotificationType.APPOINTMENT_BOOKED,
                 "New appointment booked",
-                "A patient booked appointment #"
+                "A patient booked " + consultationTypeLabel + " appointment #"
                         + appointment.getAppointmentNumber()
                         + " for " + when + ".",
                 appointment.getId()
@@ -1476,7 +1614,7 @@ public class AppointmentService {
         String when = appointment.getSession().getSessionDate()
                 + " at " + appointment.getSession().getStartTime();
 
-        notificationService.create(
+        notificationService.createOnceForAppointment(
                 appointment.getPatient().getUser().getId(),
                 NotificationType.APPOINTMENT_CANCELLED,
                 "Appointment cancelled",
@@ -1486,7 +1624,7 @@ public class AppointmentService {
                 appointment.getId()
         );
 
-        notificationService.create(
+        notificationService.createOnceForAppointment(
                 appointment.getSession().getDoctor().getUser().getId(),
                 NotificationType.APPOINTMENT_CANCELLED,
                 "Appointment cancelled",

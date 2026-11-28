@@ -54,10 +54,15 @@ public class NoticeController {
         ));
     }
 
-    // Managers and administrators see drafts as well.
+    // Managers and administrators see drafts as well, with server-side pagination
+    // and an optional published-state filter.
     @GetMapping("/manage")
-    public ResponseEntity<List<NoticeResponse>> getAllNotices() {
-        return ResponseEntity.ok(noticeService.getAllNotices());
+    public ResponseEntity<PagedResponse<NoticeResponse>> getAllNotices(
+            @RequestParam(required = false) Boolean published,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size
+    ) {
+        return ResponseEntity.ok(noticeService.getManagerNotices(published, page, size));
     }
 
     @PostMapping

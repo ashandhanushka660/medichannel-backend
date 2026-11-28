@@ -3,6 +3,8 @@ package com.medichannel.repository;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.stereotype.Repository;
@@ -24,5 +26,9 @@ public interface AuditLogRepository
     List<AuditLog> findTop100ByUserIdOrderByCreatedAtDesc(UUID userId);
 
     List<AuditLog> findTop100ByAppointmentIdOrderByCreatedAtDesc(UUID appointmentId);
+
+    Page<AuditLog> findByUserId(UUID userId, Pageable pageable);
+
+    Page<AuditLog> findByAppointmentId(UUID appointmentId, Pageable pageable);
 
 }
