@@ -436,8 +436,8 @@ class DoctorAppointmentPaginationUnitTests {
 
         when(serviceMock.getDoctorActiveAppointments(doctorUserId, null))
                 .thenReturn(List.of());
-        when(serviceMock.getDoctorAppointmentHistory(doctorUserId, 0, 20, null, null))
-                .thenReturn(new PagedResponse<>(List.of(), 0, 20, 0, 0, true, true));
+        when(serviceMock.getDoctorAppointmentHistory(doctorUserId, 0, 25, null, null))
+                .thenReturn(new PagedResponse<>(List.of(), 0, 25, 0, 0, true, true));
 
         mvc.perform(get("/api/v1/doctor/appointments/active"))
                 .andExpect(status().isOk())
@@ -446,11 +446,11 @@ class DoctorAppointmentPaginationUnitTests {
         mvc.perform(get("/api/v1/doctor/appointments/history"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.page").value(0))
-                .andExpect(jsonPath("$.size").value(20))
+                .andExpect(jsonPath("$.size").value(25))
                 .andExpect(jsonPath("$.content").isArray());
 
         // Test invalid pagination returns 400
-        when(serviceMock.getDoctorAppointmentHistory(doctorUserId, -1, 20, null, null))
+        when(serviceMock.getDoctorAppointmentHistory(doctorUserId, -1, 25, null, null))
                 .thenThrow(new IllegalArgumentException("Page index must not be negative."));
 
         mvc.perform(get("/api/v1/doctor/appointments/history").param("page", "-1"))

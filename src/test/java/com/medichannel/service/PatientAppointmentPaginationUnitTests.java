@@ -301,8 +301,8 @@ class PatientAppointmentPaginationUnitTests {
 
         when(serviceMock.getMyAppointments(userId)).thenReturn(List.of());
         when(serviceMock.getMyActiveAppointments(userId)).thenReturn(List.of());
-        when(serviceMock.getMyAppointmentHistory(userId, 0, 20))
-                .thenReturn(new PagedResponse<>(List.of(), 0, 20, 0, 0, true, true));
+        when(serviceMock.getMyAppointmentHistory(userId, 0, 25))
+                .thenReturn(new PagedResponse<>(List.of(), 0, 25, 0, 0, true, true));
 
         mvc.perform(get("/api/v1/appointments/me"))
                 .andExpect(status().isOk())
@@ -315,10 +315,10 @@ class PatientAppointmentPaginationUnitTests {
         mvc.perform(get("/api/v1/appointments/me/history"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.page").value(0))
-                .andExpect(jsonPath("$.size").value(20))
+                .andExpect(jsonPath("$.size").value(25))
                 .andExpect(jsonPath("$.content").isArray());
 
-        verify(serviceMock).getMyAppointmentHistory(userId, 0, 20);
+        verify(serviceMock).getMyAppointmentHistory(userId, 0, 25);
     }
 
     private void stubEligiblePatient(UUID userId) {

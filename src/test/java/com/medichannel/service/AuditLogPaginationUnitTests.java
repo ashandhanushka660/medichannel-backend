@@ -275,7 +275,13 @@ class AuditLogPaginationUnitTests {
     @DisplayName("10. ADMIN allowed: AuditLogController endpoint requires ADMIN role")
     void adminAllowed() throws NoSuchMethodException {
         // Verify class or method level PreAuthorize requires ADMIN
-        Method getMethod = AuditLogController.class.getMethod("getAuditLogs", int.class, int.class, UUID.class);
+        Method getMethod = AuditLogController.class.getMethod(
+                        "getAuditLogs",
+                        String.class, UUID.class, UUID.class,
+                        String.class, String.class,
+                        Instant.class, Instant.class,
+                        int.class, int.class
+                );
         PreAuthorize methodPreAuth = getMethod.getAnnotation(PreAuthorize.class);
         assertNotNull(methodPreAuth, "Method must have @PreAuthorize");
         assertTrue(methodPreAuth.value().contains("hasRole('ADMIN')"),
@@ -285,7 +291,13 @@ class AuditLogPaginationUnitTests {
     @Test
     @DisplayName("11. Non-ADMIN denied: PreAuthorize specifies hasRole('ADMIN') exclusively")
     void nonAdminDenied() throws NoSuchMethodException {
-        Method getMethod = AuditLogController.class.getMethod("getAuditLogs", int.class, int.class, UUID.class);
+        Method getMethod = AuditLogController.class.getMethod(
+                        "getAuditLogs",
+                        String.class, UUID.class, UUID.class,
+                        String.class, String.class,
+                        Instant.class, Instant.class,
+                        int.class, int.class
+                );
         PreAuthorize methodPreAuth = getMethod.getAnnotation(PreAuthorize.class);
         assertNotNull(methodPreAuth);
         String rule = methodPreAuth.value();

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -423,12 +424,14 @@ public class NoticePaginationUnitTests {
         assertThat(response.title()).isEqualTo("New Notice");
         assertThat(response.published()).isTrue();
 
-        verify(auditLogService).log(
-                eq("manager@hospital.lk"),
+        // Actor is resolved from the authenticated principal; no email is
+        // ever written to the audit log.
+        verify(auditLogService).logCurrent(
                 eq("MANAGER"),
                 eq("NOTICE_CREATED"),
                 any(),
-                eq("127.0.0.1")
+                eq("127.0.0.1"),
+                isNull()
         );
     }
 
