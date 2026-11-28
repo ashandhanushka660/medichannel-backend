@@ -153,7 +153,7 @@ public class DoctorService {
                 "ADMIN",
                 "Account created (DOCTOR)",
                 "Doctor account created for Dr. " + savedDoctor.getFirstName() + " " + savedDoctor.getLastName() + " (" + email + ")",
-                "10.0.1.5"
+                null
         );
 
         try {

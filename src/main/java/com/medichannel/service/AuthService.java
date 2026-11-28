@@ -129,6 +129,13 @@ public class AuthService {
             savedUser = userRepository.saveAndFlush(savedUser);
         }
 
+        auditLogin(
+                savedUser.getId(),
+                null,
+                "Account created (CUSTOMER)",
+                "Customer account registered"
+        );
+
         String message = autoActivateRegistrations
                 ? "Registration successful. You can now sign in."
                 : "Registration received. Your account is pending activation.";
@@ -280,6 +287,12 @@ public class AuthService {
 
         userRepository.saveAndFlush(user);
         publishSessionRevoked(user.getId());
+        auditLogin(
+                user.getId(),
+                null,
+                "PASSWORD_CHANGED",
+                "Password changed and sessions revoked"
+        );
     }
 
     @Transactional
@@ -288,6 +301,12 @@ public class AuthService {
             user.incrementTokenVersion();
             userRepository.saveAndFlush(user);
             publishSessionRevoked(user.getId());
+            auditLogin(
+                    user.getId(),
+                    null,
+                    "LOGOUT",
+                    "Signed out and sessions revoked"
+            );
         });
     }
 

@@ -164,7 +164,7 @@ public class DoctorSessionService {
                     "Session created",
                     "Session scheduled for Dr. " + doctor.getFirstName() + " " + doctor.getLastName()
                             + " on " + request.sessionDate() + " (" + request.startTime() + " - " + request.endTime() + ")",
-                    "10.0.4.18"
+                    null
             );
 
             try {
@@ -381,7 +381,7 @@ public class DoctorSessionService {
                 "Session for Dr. " + session.getDoctor().getFirstName() + " " + session.getDoctor().getLastName()
                         + " on " + session.getSessionDate() + " was cancelled ("
                         + cancelledAppointments + " appointments cancelled).",
-                "10.0.4.18"
+                null
         );
         return toResponse(session);
     }
@@ -436,7 +436,7 @@ public class DoctorSessionService {
                 "Session delayed",
                 "Session for Dr. " + session.getDoctor().getFirstName() + " " + session.getDoctor().getLastName()
                         + " delayed by " + delayMinutes + " minutes.",
-                "10.0.4.18"
+                null
         );
         return toResponse(session);
     }

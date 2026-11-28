@@ -152,6 +152,13 @@ public class AdminService {
         user.activateByAdministrator();
 
         notifyAccountChange(user, "Your account has been activated.");
+        auditLogService.log(
+                actor.getId(),
+                actor.getRole().getName(),
+                "Account activated",
+                "Account activated (targetUser=" + user.getId() + ")",
+                null
+        );
 
         return toUserResponse(user);
     }
@@ -169,6 +176,13 @@ public class AdminService {
         user.suspend();
 
         notifyAccountChange(user, "Your account has been suspended.");
+        auditLogService.log(
+                actor.getId(),
+                actor.getRole().getName(),
+                "Account suspended",
+                "Account suspended (targetUser=" + user.getId() + ")",
+                null
+        );
 
         return toUserResponse(user);
     }
@@ -186,6 +200,13 @@ public class AdminService {
         user.disable();
 
         notifyAccountChange(user, "Your account has been disabled.");
+        auditLogService.log(
+                actor.getId(),
+                actor.getRole().getName(),
+                "Account disabled",
+                "Account disabled (targetUser=" + user.getId() + ")",
+                null
+        );
 
         return toUserResponse(user);
     }
@@ -200,6 +221,13 @@ public class AdminService {
         ensureCanManage(actor, user);
 
         user.unlock();
+        auditLogService.log(
+                actor.getId(),
+                actor.getRole().getName(),
+                "Account unlocked",
+                "Account unlocked (targetUser=" + user.getId() + ")",
+                null
+        );
         return toUserResponse(user);
     }
 

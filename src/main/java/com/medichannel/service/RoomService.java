@@ -95,7 +95,7 @@ public class RoomService {
                 "ADMIN",
                 "Room created",
                 "Created room " + saved.getRoomNumber() + " (" + saved.getName() + ")",
-                "10.0.1.5"
+                null
         );
         return toResponse(saved);
     }
