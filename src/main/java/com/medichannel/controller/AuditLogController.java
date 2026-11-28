@@ -40,7 +40,7 @@ public class AuditLogController {
             @RequestParam(required = false) Instant from,
             @RequestParam(required = false) Instant to,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "25") int size
+            @RequestParam(defaultValue = "100") int size
     ) {
         Page<AuditLogResponse> result = auditLogService.getAuditLogs(
                 action, userId, appointmentId, userRole, ipAddress,
