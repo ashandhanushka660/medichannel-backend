@@ -229,8 +229,8 @@ public interface DoctorSessionRepository
                     :consultationType IS NULL
                     OR s.consultationType = :consultationType
               )
-              AND (:periodStart IS NULL OR s.endTime > :periodStart)
-              AND (:periodEnd IS NULL OR s.startTime < :periodEnd)
+              AND s.endTime > :periodStart
+              AND s.startTime < :periodEnd
             ORDER BY s.sessionDate ASC, s.startTime ASC, LOWER(d.firstName) ASC, LOWER(d.lastName) ASC, s.id ASC
             """,
         countQuery = """
@@ -298,8 +298,8 @@ public interface DoctorSessionRepository
                     :consultationType IS NULL
                     OR s.consultationType = :consultationType
               )
-              AND (:periodStart IS NULL OR s.endTime > :periodStart)
-              AND (:periodEnd IS NULL OR s.startTime < :periodEnd)
+              AND s.endTime > :periodStart
+              AND s.startTime < :periodEnd
             """
     )
     Page<DoctorSession> findPublicOpenSessionsPage(

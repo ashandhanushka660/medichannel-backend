@@ -586,8 +586,13 @@ public class DoctorSessionService {
         String query = doctorName == null
                 ? null
                 : doctorName.trim().toLowerCase(Locale.ROOT);
-        LocalTime periodStart = period == null ? null : period;
-        LocalTime periodEnd = period == null ? null : ClinicSchedule.periodEnd(period);
+        // Postgres cannot infer the type of an untyped NULL bind parameter in
+        // "? IS NULL" predicates. Use the full-day bounds instead so the
+        // period filters are always typed and effectively no-ops when unset.
+        LocalTime periodStart = period == null ? LocalTime.MIN : period;
+        LocalTime periodEnd = period == null
+                ? LocalTime.of(23, 59, 59)
+                : ClinicSchedule.periodEnd(period);
         Pageable pageable = PageRequest.of(page, size);
 
         Page<DoctorSession> sessionsPage = doctorSessionRepository.findPublicOpenSessionsPage(

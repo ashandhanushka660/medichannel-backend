@@ -187,7 +187,7 @@ public class SessionSearchPaginationUnitTests {
         Page<DoctorSession> page = new PageImpl<>(List.of(s1), PageRequest.of(0, 12), 25);
         when(doctorSessionRepository.findPublicOpenSessionsPage(
                 eq(SessionStatus.OPEN), any(), any(), any(), any(),
-                isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(),
+                isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any(),
                 any(), any(), any(), any(), eq(5), eq(30), any(), any(Pageable.class)
         )).thenReturn(page);
         SessionActiveCount activeCount = mock(SessionActiveCount.class);
