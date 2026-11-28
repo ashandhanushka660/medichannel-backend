@@ -152,6 +152,7 @@ public class AdminService {
         user.activateByAdministrator();
 
         notifyAccountChange(user, "Your account has been activated.");
+
         auditAccountChange(actor, user, "Account activated");
 
         return toUserResponse(user);
@@ -170,6 +171,7 @@ public class AdminService {
         user.suspend();
 
         notifyAccountChange(user, "Your account has been suspended.");
+
         auditAccountChange(actor, user, "Account suspended");
 
         return toUserResponse(user);
@@ -188,6 +190,7 @@ public class AdminService {
         user.disable();
 
         notifyAccountChange(user, "Your account has been disabled.");
+
         auditAccountChange(actor, user, "Account disabled");
 
         return toUserResponse(user);
@@ -203,6 +206,7 @@ public class AdminService {
         ensureCanManage(actor, user);
 
         user.unlock();
+
         auditAccountChange(actor, user, "Account unlocked");
         return toUserResponse(user);
     }

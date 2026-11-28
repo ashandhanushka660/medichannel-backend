@@ -136,6 +136,7 @@ public class DoctorService {
         auditLogService.logCurrent(
                 "ADMIN",
                 "Account created (DOCTOR)",
+
                 "Doctor account created (userId=" + savedUser.getId()
                         + ", doctorId=" + savedDoctor.getId() + ")",
                 null,

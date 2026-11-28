@@ -129,6 +129,7 @@ public class AuthService {
             savedUser = userRepository.saveAndFlush(savedUser);
         }
 
+
         // Account creation is an auditable account change. Only the immutable
         // user id is recorded - never the email or any profile field.
         auditAccount(
@@ -290,10 +291,11 @@ public class AuthService {
         userRepository.saveAndFlush(user);
         publishSessionRevoked(user.getId());
 
+
         auditAccount(
                 user.getId(),
                 user.getRole().getName(),
-                "Password changed",
+                "PASSWORD_CHANGED",
                 "Password changed (userId=" + user.getId() + ")"
         );
     }
@@ -304,6 +306,7 @@ public class AuthService {
             user.incrementTokenVersion();
             userRepository.saveAndFlush(user);
             publishSessionRevoked(user.getId());
+
             auditAccount(
                     user.getId(),
                     user.getRole().getName(),

@@ -424,9 +424,10 @@ public class NoticePaginationUnitTests {
         assertThat(response.title()).isEqualTo("New Notice");
         assertThat(response.published()).isTrue();
 
-        // Actor is resolved from the authenticated principal; no email is
-        // ever written to the audit log.
-        verify(auditLogService).logCurrent(
+        // The actor id is passed explicitly; no email is ever written to the
+        // audit log.
+        verify(auditLogService).log(
+                eq(managerUserId),
                 eq("MANAGER"),
                 eq("NOTICE_CREATED"),
                 any(),
@@ -445,21 +446,23 @@ public class NoticePaginationUnitTests {
 
         noticeService.delete(noticeId, managerUserId, "127.0.0.1");
         verify(auditLogService).log(
-                eq("manager@hospital.lk"),
+                eq(managerUserId),
                 eq("MANAGER"),
                 eq("NOTICE_DELETED"),
                 eq("Notice " + noticeId),
-                eq("127.0.0.1")
+                eq("127.0.0.1"),
+                isNull()
         );
 
         when(noticeRepository.findById(noticeId)).thenReturn(Optional.of(notice));
         noticeService.setPublished(noticeId, false, managerUserId, "127.0.0.1");
         verify(auditLogService).log(
-                eq("manager@hospital.lk"),
+                eq(managerUserId),
                 eq("MANAGER"),
                 eq("NOTICE_WITHDRAWN"),
                 eq("Notice " + noticeId),
-                eq("127.0.0.1")
+                eq("127.0.0.1"),
+                isNull()
         );
     }
 

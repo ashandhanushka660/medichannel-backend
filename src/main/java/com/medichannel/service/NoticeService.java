@@ -132,7 +132,8 @@ public class NoticeService {
         }
 
         Notice saved = noticeRepository.save(notice);
-        auditLogService.logCurrent(
+        auditLogService.log(
+                actorUserId,
                 actor.getRole().getName(),
                 "NOTICE_CREATED",
                 "Notice " + saved.getId() + " created (published="
@@ -160,7 +161,8 @@ public class NoticeService {
             notice.withdraw();
         }
 
-        auditLogService.logCurrent(
+        auditLogService.log(
+                actorUserId,
                 actor.getRole().getName(),
                 "NOTICE_UPDATED",
                 "Notice " + noticeId + " updated (published="
@@ -187,7 +189,8 @@ public class NoticeService {
             notice.withdraw();
         }
 
-        auditLogService.logCurrent(
+        auditLogService.log(
+                actorUserId,
                 actor.getRole().getName(),
                 published ? "NOTICE_PUBLISHED" : "NOTICE_WITHDRAWN",
                 "Notice " + noticeId,
@@ -207,7 +210,8 @@ public class NoticeService {
         User actor = requireUser(actorUserId);
 
         noticeRepository.delete(notice);
-        auditLogService.logCurrent(
+        auditLogService.log(
+                actorUserId,
                 actor.getRole().getName(),
                 "NOTICE_DELETED",
                 "Notice " + noticeId,

@@ -93,6 +93,7 @@ public class RoomService {
         auditLogService.logCurrent(
                 "ADMIN",
                 "Room created",
+
                 "Room created (roomId=" + saved.getId()
                         + ", roomNumber=" + saved.getRoomNumber() + ")",
                 null,

@@ -161,6 +161,7 @@ public class DoctorSessionService {
             auditLogService.logCurrent(
                     "MANAGER",
                     "Session created",
+
                     "Session created (sessionId=" + savedSession.getId()
                             + ", doctorId=" + doctor.getId()
                             + ", date=" + request.sessionDate() + ")",
@@ -378,6 +379,7 @@ public class DoctorSessionService {
         auditLogService.logCurrent(
                 "MANAGER",
                 "Session cancelled",
+
                 "Session cancelled (sessionId=" + session.getId()
                         + ", appointmentsCancelled=" + cancelledAppointments + ")",
                 null,
@@ -433,6 +435,7 @@ public class DoctorSessionService {
         auditLogService.logCurrent(
                 "MANAGER",
                 "Session delayed",
+
                 "Session delayed (sessionId=" + session.getId()
                         + ", minutes=" + delayMinutes + ")",
                 null,

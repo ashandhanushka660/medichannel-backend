@@ -129,7 +129,16 @@ public class AppointmentService {
 
         DoctorSession session = findBookableSession(request.sessionId(), true);
         validateRequestedPeriod(session, request.period());
-        return createAppointment(session, patient, request.reason());
+        AppointmentResponse response = createAppointment(session, patient, request.reason());
+        auditLogService.log(
+                authenticatedUserId,
+                "CUSTOMER",
+                "APPOINTMENT_CREATED",
+                "Appointment " + response.appointmentId() + " created for session " + session.getId(),
+                null,
+                response.appointmentId()
+        );
+        return response;
     }
 
     /**
@@ -170,7 +179,16 @@ public class AppointmentService {
         // Reception walk-ins are allowed even for a staff-created session
         // outside the published clinic window; patient self-booking is not.
         DoctorSession session = findBookableSession(request.sessionId(), false);
-        return createAppointment(session, patient, request.reason());
+        AppointmentResponse response = createAppointment(session, patient, request.reason());
+        auditLogService.log(
+                staffUserId,
+                staffRole,
+                "APPOINTMENT_CREATED",
+                "Walk-in appointment " + response.appointmentId() + " created for session " + session.getId(),
+                null,
+                response.appointmentId()
+        );
+        return response;
     }
 
     private DoctorSession findBookableSession(
@@ -509,16 +527,16 @@ public class AppointmentService {
 
         notifyAppointmentCancelled(saved);
 
+        publishQueue(saved);
+
         auditLogService.log(
                 userId,
                 "CUSTOMER",
-                "Appointment cancelled",
-                "Appointment cancelled (appointmentId=" + saved.getId() + ")",
+                "APPOINTMENT_CANCELLED",
+                "Appointment " + saved.getId() + " cancelled by patient",
                 null,
                 saved.getId()
         );
-
-        publishQueue(saved);
 
         return toResponse(saved);
     }
@@ -565,17 +583,16 @@ public class AppointmentService {
 
             notifyAppointmentCancelled(saved);
 
+            publishQueue(saved);
+
             auditLogService.log(
                     userId,
-                    role,
-                    "Appointment cancelled",
-                    "Appointment cancelled by staff (appointmentId="
-                            + saved.getId() + ")",
+                    role.toUpperCase(java.util.Locale.ROOT),
+                    "APPOINTMENT_CANCELLED",
+                    "Appointment " + saved.getId() + " cancelled by staff",
                     null,
                     saved.getId()
             );
-
-            publishQueue(saved);
 
             return toResponse(saved);
         }
