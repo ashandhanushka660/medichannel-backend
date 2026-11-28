@@ -382,7 +382,7 @@ public interface DoctorSessionRepository
             LEFT JOIN FETCH s.room r
             WHERE (:fromDate IS NULL OR s.sessionDate >= :fromDate)
               AND (:toDate IS NULL OR s.sessionDate <= :toDate)
-              AND (:status IS NULL OR s.status = :status)
+              AND s.status IN :statuses
             ORDER BY s.sessionDate ASC, s.startTime ASC, LOWER(d.firstName) ASC, LOWER(d.lastName) ASC, s.id ASC
             """,
         countQuery = """
@@ -390,13 +390,13 @@ public interface DoctorSessionRepository
             FROM DoctorSession s
             WHERE (:fromDate IS NULL OR s.sessionDate >= :fromDate)
               AND (:toDate IS NULL OR s.sessionDate <= :toDate)
-              AND (:status IS NULL OR s.status = :status)
+              AND s.status IN :statuses
             """
     )
     Page<DoctorSession> findManagerSessionsPage(
             @Param("fromDate") LocalDate fromDate,
             @Param("toDate") LocalDate toDate,
-            @Param("status") SessionStatus status,
+            @Param("statuses") Collection<SessionStatus> statuses,
             Pageable pageable
     );
 }

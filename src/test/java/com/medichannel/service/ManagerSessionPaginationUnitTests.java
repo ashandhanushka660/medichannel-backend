@@ -147,7 +147,7 @@ public class ManagerSessionPaginationUnitTests {
         Page<DoctorSession> page = new PageImpl<>(List.of(session), PageRequest.of(0, 25), 1);
 
         when(doctorSessionRepository.findManagerSessionsPage(
-                eq(today), eq(today), isNull(), any(Pageable.class)
+                eq(today), eq(today), eq(List.of(SessionStatus.values())), any(Pageable.class)
         )).thenReturn(page);
 
         SessionActiveCount activeCount = mock(SessionActiveCount.class);
@@ -185,7 +185,7 @@ public class ManagerSessionPaginationUnitTests {
         assertThat(row.nextNumber()).isEqualTo(5);
 
         verify(doctorSessionRepository).findManagerSessionsPage(
-                eq(today), eq(today), isNull(), eq(PageRequest.of(0, 25))
+                eq(today), eq(today), eq(List.of(SessionStatus.values())), eq(PageRequest.of(0, 25))
         );
     }
 
@@ -211,7 +211,21 @@ public class ManagerSessionPaginationUnitTests {
         doctorSessionService.getManagerSessions(from, to, null, 0, 25);
 
         verify(doctorSessionRepository).findManagerSessionsPage(
-                eq(to), eq(from), isNull(), eq(PageRequest.of(0, 25))
+                eq(to), eq(from), eq(List.of(SessionStatus.values())), eq(PageRequest.of(0, 25))
+        );
+    }
+
+    @Test
+    @DisplayName("Manager sessions passes single status as typed collection")
+    void passesSingleStatusAsTypedCollection() {
+        LocalDate today = LocalDate.of(2026, 11, 28);
+        when(doctorSessionRepository.findManagerSessionsPage(any(), any(), any(), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 25), 0));
+
+        doctorSessionService.getManagerSessions(today, today, SessionStatus.OPEN, 0, 25);
+
+        verify(doctorSessionRepository).findManagerSessionsPage(
+                eq(today), eq(today), eq(List.of(SessionStatus.OPEN)), eq(PageRequest.of(0, 25))
         );
     }
 }

@@ -665,10 +665,15 @@ public class DoctorSessionService {
         }
 
         Pageable pageable = PageRequest.of(page, size);
+        // Postgres cannot infer the type of an untyped NULL bind parameter in
+        // "? IS NULL" predicates. Always bind a typed collection.
+        List<SessionStatus> statuses = status == null
+                ? List.of(SessionStatus.values())
+                : List.of(status);
         Page<DoctorSession> sessionsPage = doctorSessionRepository.findManagerSessionsPage(
                 fromDate,
                 toDate,
-                status,
+                statuses,
                 pageable
         );
 
