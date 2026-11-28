@@ -2,6 +2,7 @@ package com.medichannel.service;
 
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -14,7 +15,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.request.RequestAttributes;
@@ -142,6 +150,44 @@ public class AuditLogService {
         );
     }
 
+    /**
+     * Appends an audit event for the authenticated caller. Services use this
+     * instead of passing an email address, so the audit row can only ever
+     * contain an immutable user id.
+     */
+    @Transactional
+    public AuditLog logCurrent(
+            String userRole,
+            String action,
+            String details,
+            String ipAddress,
+            UUID appointmentId
+    ) {
+        UUID actorUserId = currentAuthenticatedUserId();
+        // Prefer the actor's real role; the supplied value is only a fallback
+        // for background jobs that have no authenticated principal.
+        String role = resolveRole(actorUserId, userRole);
+        return log(actorUserId, role, action, details, ipAddress, appointmentId);
+    }
+
+    private UUID currentAuthenticatedUserId() {
+        Authentication authentication =
+                SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null) {
+            return null;
+        }
+
+        Object principal = authentication.getPrincipal();
+        if (principal instanceof Jwt jwt) {
+            try {
+                return UUID.fromString(jwt.getSubject());
+            } catch (IllegalArgumentException ignored) {
+                return null;
+            }
+        }
+        return null;
+    }
+
     /** Appends an audit event identified by actor id (never by email). */
     @Transactional
     public AuditLog log(
@@ -228,6 +274,64 @@ public class AuditLogService {
         return auditLogRepository.findTop100ByOrderByCreatedAtDesc().stream()
                 .map(this::toResponse)
                 .toList();
+    }
+
+    /**
+     * Paginated, filtered audit view. ADMIN-only at the controller boundary.
+     * No clinical fields are selected or exposed.
+     */
+    @Transactional(readOnly = true)
+    public Page<AuditLogResponse> getAuditLogs(
+            String action,
+            UUID userId,
+            UUID appointmentId,
+            String userRole,
+            String ipAddress,
+            Instant from,
+            Instant to,
+            int page,
+            int size
+    ) {
+        Specification<AuditLog> spec = (root, query, cb) -> cb.conjunction();
+
+        if (action != null && !action.isBlank()) {
+            spec = spec.and((root, query, cb) ->
+                    cb.equal(cb.upper(root.get("action")), action.trim().toUpperCase(Locale.ROOT)));
+        }
+        if (userId != null) {
+            spec = spec.and((root, query, cb) -> cb.equal(root.get("userId"), userId));
+        }
+        if (appointmentId != null) {
+            spec = spec.and((root, query, cb) ->
+                    cb.equal(root.get("appointmentId"), appointmentId));
+        }
+        if (userRole != null && !userRole.isBlank()) {
+            spec = spec.and((root, query, cb) ->
+                    cb.equal(cb.upper(root.get("userRole")), userRole.trim().toUpperCase(Locale.ROOT)));
+        }
+        if (ipAddress != null && !ipAddress.isBlank()) {
+            String pattern = "%" + escapeLikePattern(ipAddress.trim()) + "%";
+            spec = spec.and((root, query, cb) ->
+                    cb.like(root.get("ipAddress"), pattern, '\\'));
+        }
+        if (from != null) {
+            spec = spec.and((root, query, cb) ->
+                    cb.greaterThanOrEqualTo(root.get("createdAt"), from));
+        }
+        if (to != null) {
+            spec = spec.and((root, query, cb) ->
+                    cb.lessThanOrEqualTo(root.get("createdAt"), to));
+        }
+
+        int safeSize = Math.min(Math.max(size, 1), 200);
+        PageRequest pageable = PageRequest.of(
+                Math.max(page, 0),
+                safeSize,
+                Sort.by(Sort.Direction.DESC, "createdAt")
+                        .and(Sort.by(Sort.Direction.DESC, "id"))
+        );
+
+        return auditLogRepository.findAll(spec, pageable).map(this::toResponse);
     }
 
     // ------------------------------------------------------------------
@@ -347,6 +451,12 @@ public class AuditLogService {
         return value == null
                 || value.isBlank()
                 || PLACEHOLDER_IPS.contains(value.trim().toLowerCase(Locale.ROOT));
+    }
+
+    private String escapeLikePattern(String value) {
+        return value.replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
     }
 
     // ------------------------------------------------------------------

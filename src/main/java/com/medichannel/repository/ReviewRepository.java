@@ -4,6 +4,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -29,7 +31,14 @@ public interface ReviewRepository extends JpaRepository<Review, UUID> {
             String moderationStatus
     );
 
+    Page<Review> findByModerationStatus(
+            String moderationStatus,
+            Pageable pageable
+    );
+
     List<Review> findByPatient_User_IdOrderByCreatedAtDesc(UUID userId);
+
+    Page<Review> findByPatient_User_Id(UUID userId, Pageable pageable);
 
     long countByDoctor_Id(UUID doctorId);
 

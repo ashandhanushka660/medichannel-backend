@@ -12,6 +12,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
+import com.medichannel.dto.common.PagedResponse;
 import com.medichannel.dto.notice.NoticeRequest;
 import com.medichannel.dto.notice.NoticeResponse;
 import com.medichannel.service.NoticeService;
@@ -32,6 +33,27 @@ public class NoticeController {
         return ResponseEntity.ok(noticeService.getPublishedNotices());
     }
 
+    @GetMapping("/paged")
+    public ResponseEntity<PagedResponse<NoticeResponse>> getPublishedNoticesPaged(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size
+    ) {
+        return ResponseEntity.ok(PagedResponse.from(
+                noticeService.getPublishedNotices(page, size)
+        ));
+    }
+
+    // Managers and administrators see drafts as well.
+    @GetMapping("/manage/paged")
+    public ResponseEntity<PagedResponse<NoticeResponse>> getAllNoticesPaged(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size
+    ) {
+        return ResponseEntity.ok(PagedResponse.from(
+                noticeService.getAllNotices(page, size)
+        ));
+    }
+
     // Managers and administrators see drafts as well.
     @GetMapping("/manage")
     public ResponseEntity<List<NoticeResponse>> getAllNotices() {
@@ -50,7 +72,7 @@ public class NoticeController {
                 .body(noticeService.create(
                         userId,
                         request,
-                        clientIp(httpRequest)
+                        null
                 ));
     }
 
@@ -66,7 +88,7 @@ public class NoticeController {
                 noticeId,
                 request,
                 userId,
-                clientIp(httpRequest)
+                null
         ));
     }
 
@@ -81,7 +103,7 @@ public class NoticeController {
                 noticeId,
                 true,
                 userId,
-                clientIp(httpRequest)
+                null
         ));
     }
 
@@ -96,7 +118,7 @@ public class NoticeController {
                 noticeId,
                 false,
                 userId,
-                clientIp(httpRequest)
+                null
         ));
     }
 
@@ -107,7 +129,7 @@ public class NoticeController {
             HttpServletRequest httpRequest
     ) {
         UUID userId = UUID.fromString(jwt.getSubject());
-        noticeService.delete(noticeId, userId, clientIp(httpRequest));
+        noticeService.delete(noticeId, userId, null);
         return ResponseEntity.noContent().build();
     }
 

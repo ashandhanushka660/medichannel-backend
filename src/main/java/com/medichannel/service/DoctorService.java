@@ -133,27 +133,13 @@ public class DoctorService {
 
         Doctor savedDoctor = doctorRepository.saveAndFlush(doctor);
 
-        String adminEmail = "admin@medichannel.demo";
-        try {
-            var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-            if (auth != null) {
-                if (auth.getPrincipal() instanceof org.springframework.security.oauth2.jwt.Jwt jwt) {
-                    String em = jwt.getClaimAsString("email");
-                    if (em != null && !em.isBlank()) {
-                        adminEmail = em;
-                    }
-                } else if (auth.getName() != null && auth.getName().contains("@")) {
-                    adminEmail = auth.getName();
-                }
-            }
-        } catch (Exception ignored) {
-        }
-        auditLogService.log(
-                adminEmail,
+        auditLogService.logCurrent(
                 "ADMIN",
                 "Account created (DOCTOR)",
-                "Doctor account created for Dr. " + savedDoctor.getFirstName() + " " + savedDoctor.getLastName() + " (" + email + ")",
-                "10.0.1.5"
+                "Doctor account created (userId=" + savedUser.getId()
+                        + ", doctorId=" + savedDoctor.getId() + ")",
+                null,
+                null
         );
 
         try {
@@ -346,14 +332,14 @@ public class DoctorService {
             doctorRepository.saveAndFlush(doctor);
             userRepository.saveAndFlush(user);
 
-            auditLogService.log(
-                    "system",
+            auditLogService.logCurrent(
                     "STAFF",
                     "Doctor deactivated",
-                    "Doctor " + doctor.getFirstName() + " " + doctor.getLastName()
-                            + " (SLMC " + doctor.getRegistrationNumber()
-                            + ") archived/disabled while retaining appointment, session, review and notification history.",
-                    "0.0.0.0"
+                    "Doctor deactivated (doctorId=" + doctorId
+                            + ", userId=" + user.getId()
+                            + "); clinical history retained.",
+                    null,
+                    null
             );
             return;
         }
@@ -366,14 +352,13 @@ public class DoctorService {
         doctorRepository.saveAndFlush(doctor);
         userRepository.saveAndFlush(user);
 
-        auditLogService.log(
-                "system",
+        auditLogService.logCurrent(
                 "STAFF",
                 "Doctor deactivated",
-                "Doctor " + doctor.getFirstName() + " " + doctor.getLastName()
-                        + " (SLMC " + doctor.getRegistrationNumber()
-                        + ") deactivated; no history records required retention.",
-                "0.0.0.0"
+                "Doctor deactivated (doctorId=" + doctorId
+                        + ", userId=" + user.getId() + ").",
+                null,
+                null
         );
     }
 

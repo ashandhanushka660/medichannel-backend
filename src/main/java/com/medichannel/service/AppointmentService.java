@@ -446,6 +446,15 @@ public class AppointmentService {
 
         notifyAppointmentCancelled(saved);
 
+        auditLogService.log(
+                userId,
+                "CUSTOMER",
+                "Appointment cancelled",
+                "Appointment cancelled (appointmentId=" + saved.getId() + ")",
+                null,
+                saved.getId()
+        );
+
         publishQueue(saved);
 
         return toResponse(saved);
@@ -492,6 +501,17 @@ public class AppointmentService {
             Appointment saved = appointmentRepository.saveAndFlush(appointment);
 
             notifyAppointmentCancelled(saved);
+
+            auditLogService.log(
+                    userId,
+                    role,
+                    "Appointment cancelled",
+                    "Appointment cancelled by staff (appointmentId="
+                            + saved.getId() + ")",
+                    null,
+                    saved.getId()
+            );
+
             publishQueue(saved);
 
             return toResponse(saved);
@@ -542,6 +562,15 @@ public class AppointmentService {
                 "The patient for appointment #"
                         + saved.getAppointmentNumber()
                         + " has checked in and is waiting for arrival confirmation.",
+                saved.getId()
+        );
+
+        auditLogService.log(
+                userId,
+                "CUSTOMER",
+                "Appointment checked in",
+                "Appointment checked in (appointmentId=" + saved.getId() + ")",
+                null,
                 saved.getId()
         );
 
@@ -671,6 +700,15 @@ public class AppointmentService {
                 "Appointment Accepted",
                 "The doctor has accepted your appointment on " + when + ". Make sure to be ready on time.",
                 appointment.getId()
+        );
+
+        auditLogService.log(
+                doctorUserId,
+                "DOCTOR",
+                "Appointment accepted",
+                "Appointment accepted (appointmentId=" + saved.getId() + ")",
+                null,
+                saved.getId()
         );
 
         publishQueue(saved);
@@ -809,7 +847,7 @@ public class AppointmentService {
                         + " delayed by " + minutes
                         + " minute(s); " + affected.size()
                         + " queued appointment(s) affected.",
-                "10.0.4.18",
+                null,
                 target.getId()
         );
 
@@ -855,6 +893,15 @@ public class AppointmentService {
                 "Your arrival for appointment #"
                         + saved.getAppointmentNumber()
                         + " has been recorded.",
+                saved.getId()
+        );
+
+        auditLogService.log(
+                doctorUserId,
+                "DOCTOR",
+                "Appointment arrived",
+                "Arrival confirmed by doctor (appointmentId=" + saved.getId() + ")",
+                null,
                 saved.getId()
         );
 
@@ -904,6 +951,14 @@ public class AppointmentService {
                 "Your arrival for appointment #"
                         + saved.getAppointmentNumber()
                         + " has been recorded.",
+                saved.getId()
+        );
+
+        auditLogService.logCurrent(
+                "MANAGER",
+                "Appointment arrived",
+                "Arrival confirmed by reception (appointmentId=" + saved.getId() + ")",
+                null,
                 saved.getId()
         );
 
@@ -969,9 +1024,78 @@ public class AppointmentService {
                 saved.getId()
         );
 
+        auditLogService.log(
+                doctorUserId,
+                "DOCTOR",
+                "Consultation window opened",
+                "Consultation window opened (appointmentId=" + saved.getId() + ")",
+                null,
+                saved.getId()
+        );
+
         publishQueue(saved);
 
         return toDoctorResponse(saved);
+    }
+
+    /**
+     * Records a patient/doctor joining an open consultation room. The audit
+     * entry is privacy-safe (ids, time, IP only) and the other participant
+     * receives a real-time notification so both sides join at the same time.
+     */
+    @Transactional
+    public void recordConsultationJoin(
+            UUID actorUserId,
+            UUID appointmentId
+    ) {
+        Appointment appointment = appointmentRepository.findById(appointmentId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Appointment was not found."
+                ));
+
+        // Only the patient and the assigned doctor may join a consultation.
+        accessPolicy.requireChatParticipant(appointment, actorUserId);
+
+        if (appointment.getStatus() != AppointmentStatus.IN_CONSULTATION) {
+            throw new ConflictException(
+                    "The consultation window is not open yet."
+            );
+        }
+
+        auditLogService.logConsultationView(
+                actorUserId,
+                "CONSULTATION_JOINED",
+                appointmentId,
+                null
+        );
+
+        UUID patientUserId = appointment.getPatient().getUser().getId();
+        UUID doctorUserId = appointment.getSession().getDoctor().getUser().getId();
+        boolean actorIsPatient = actorUserId.equals(patientUserId);
+        UUID recipient = actorIsPatient ? doctorUserId : patientUserId;
+        String title = actorIsPatient
+                ? "Patient joined consultation"
+                : "Doctor ready in consultation";
+
+        // Joining is audited every time, but the peer only needs one
+        // notification per consultation. Refreshing the room must not spam it.
+        if (recipient != null
+                && !recipient.equals(actorUserId)
+                && !notificationRepository.existsByAppointment_IdAndTypeAndTitle(
+                        appointmentId,
+                        NotificationType.CONSULTATION_STARTED,
+                        title
+                )) {
+            notificationService.create(
+                    recipient,
+                    NotificationType.CONSULTATION_STARTED,
+                    title,
+                    actorIsPatient
+                            ? "Your patient has joined the consultation room."
+                            : "The doctor is waiting in the consultation room. You can join now.",
+                    appointmentId
+            );
+        }
     }
 
     @Transactional

@@ -295,4 +295,6 @@ public interface AppointmentRepository
     );
 
     long countByStatus(AppointmentStatus status);
+
+    long countByStatusIn(Collection<AppointmentStatus> statuses);
 }

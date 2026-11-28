@@ -3,6 +3,9 @@ package com.medichannel.service;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,6 +43,36 @@ public class NoticeService {
     }
 
     @Transactional(readOnly = true)
+    public Page<NoticeResponse> getPublishedNotices(int page, int size) {
+        return noticeRepository.findByPublishedTrue(
+                        PageRequest.of(
+                                Math.max(page, 0),
+                                normalizeSize(size),
+                                Sort.by(Sort.Direction.DESC, "publishedAt")
+                                        .and(Sort.by(Sort.Direction.DESC, "id"))
+                        )
+                )
+                .map(this::toResponse);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<NoticeResponse> getAllNotices(int page, int size) {
+        return noticeRepository.findAll(
+                        PageRequest.of(
+                                Math.max(page, 0),
+                                normalizeSize(size),
+                                Sort.by(Sort.Direction.DESC, "createdAt")
+                                        .and(Sort.by(Sort.Direction.DESC, "id"))
+                        )
+                )
+                .map(this::toResponse);
+    }
+
+    private int normalizeSize(int size) {
+        return Math.min(Math.max(size, 1), 100);
+    }
+
+    @Transactional(readOnly = true)
     public List<NoticeResponse> getAllNotices() {
         return noticeRepository.findAllByOrderByCreatedAtDesc()
                 .stream()
@@ -65,13 +98,13 @@ public class NoticeService {
         }
 
         Notice saved = noticeRepository.save(notice);
-        auditLogService.log(
-                actor.getEmail(),
+        auditLogService.logCurrent(
                 actor.getRole().getName(),
                 "NOTICE_CREATED",
                 "Notice " + saved.getId() + " created (published="
                         + saved.isPublished() + ")",
-                ipAddress
+                ipAddress,
+                null
         );
         return toResponse(saved);
     }
@@ -93,13 +126,13 @@ public class NoticeService {
             notice.withdraw();
         }
 
-        auditLogService.log(
-                actor.getEmail(),
+        auditLogService.logCurrent(
                 actor.getRole().getName(),
                 "NOTICE_UPDATED",
                 "Notice " + noticeId + " updated (published="
                         + notice.isPublished() + ")",
-                ipAddress
+                ipAddress,
+                null
         );
         return toResponse(notice);
     }
@@ -120,12 +153,12 @@ public class NoticeService {
             notice.withdraw();
         }
 
-        auditLogService.log(
-                actor.getEmail(),
+        auditLogService.logCurrent(
                 actor.getRole().getName(),
                 published ? "NOTICE_PUBLISHED" : "NOTICE_WITHDRAWN",
                 "Notice " + noticeId,
-                ipAddress
+                ipAddress,
+                null
         );
         return toResponse(notice);
     }
@@ -140,12 +173,12 @@ public class NoticeService {
         User actor = requireUser(actorUserId);
 
         noticeRepository.delete(notice);
-        auditLogService.log(
-                actor.getEmail(),
+        auditLogService.logCurrent(
                 actor.getRole().getName(),
                 "NOTICE_DELETED",
                 "Notice " + noticeId,
-                ipAddress
+                ipAddress,
+                null
         );
     }
 
@@ -170,9 +203,9 @@ public class NoticeService {
                 notice.getBody(),
                 notice.isPublished(),
                 notice.getPublishedAt(),
-                notice.getCreatedBy() == null
-                        ? null
-                        : notice.getCreatedBy().getEmail(),
+                // Never expose the author's email (encrypted at rest) on a
+                // public notice. The UI falls back to "Hospital administration".
+                null,
                 notice.getCreatedAt(),
                 notice.getUpdatedAt()
         );

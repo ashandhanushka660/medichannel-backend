@@ -177,6 +177,10 @@ public class SecurityConfig {
                                 HttpMethod.PATCH,
                                 "/api/v1/appointments/*/hide"
                         ).hasRole("CUSTOMER")
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/appointments/*/consultation/join"
+                        ).hasAnyRole("CUSTOMER", "DOCTOR")
 
                         // Appointment payments. Patients record their own
                         // payment; staff may also record payments.
@@ -208,13 +212,15 @@ public class SecurityConfig {
                         ).hasRole("CUSTOMER")
                         .requestMatchers(
                                 HttpMethod.GET,
-                                "/api/v1/reviews/me"
+                                "/api/v1/reviews/me",
+                                "/api/v1/reviews/me/paged"
                         ).hasRole("CUSTOMER")
 
                         // Feedback moderation: managers and admins only.
                         .requestMatchers(
                                 HttpMethod.GET,
-                                "/api/v1/reviews/manage"
+                                "/api/v1/reviews/manage",
+                                "/api/v1/reviews/manage/paged"
                         ).hasAnyRole("ADMIN", "MANAGER")
                         .requestMatchers(
                                 HttpMethod.PATCH,
@@ -375,11 +381,13 @@ public class SecurityConfig {
                         // manage drafts and published notices.
                         .requestMatchers(
                                 HttpMethod.GET,
-                                "/api/v1/notices"
+                                "/api/v1/notices",
+                                "/api/v1/notices/paged"
                         ).permitAll()
                         .requestMatchers(
                                 HttpMethod.GET,
-                                "/api/v1/notices/manage"
+                                "/api/v1/notices/manage",
+                                "/api/v1/notices/manage/paged"
                         ).hasAnyRole("ADMIN", "MANAGER")
                         .requestMatchers(
                                 "/api/v1/notices",

@@ -141,7 +141,7 @@ public class ReportService {
                        s.status,
                        s.max_appointments,
                        COUNT(a.id) FILTER (
-                           WHERE a.status <> 'CANCELLED'
+                           WHERE a.status NOT IN ('CANCELLED', 'NO_SHOW')
                        ) AS booked,
                        COUNT(a.id) FILTER (
                            WHERE a.status = 'COMPLETED'
@@ -186,6 +186,7 @@ public class ReportService {
                 FROM appointments a
                 JOIN doctor_sessions s ON s.id = a.session_id
                 WHERE s.session_date BETWEEN ? AND ?
+                  AND a.status NOT IN ('CANCELLED', 'NO_SHOW')
                 GROUP BY s.session_date
                 ORDER BY s.session_date
                 """;
@@ -212,6 +213,7 @@ public class ReportService {
                 JOIN doctor_sessions s ON s.id = a.session_id
                 WHERE s.session_date BETWEEN ? AND ?
                   AND s.consultation_type = ?
+                  AND a.status NOT IN ('CANCELLED', 'NO_SHOW')
                 """;
 
         Long count = jdbcTemplate.queryForObject(
@@ -229,7 +231,9 @@ public class ReportService {
      */
     private long[] appointmentStatusCounts(LocalDate from, LocalDate to) {
         String sql = """
-                SELECT COUNT(a.id) AS total,
+                SELECT COUNT(a.id) FILTER (
+                           WHERE a.status <> 'CANCELLED'
+                       ) AS total,
                        COUNT(a.id) FILTER (
                            WHERE a.status = 'NO_SHOW'
                        ) AS no_shows,
@@ -261,6 +265,7 @@ public class ReportService {
                 JOIN doctor_sessions s ON s.id = a.session_id
                 WHERE p.status = 'COMPLETED'
                   AND s.session_date BETWEEN ? AND ?
+                  AND a.status NOT IN ('CANCELLED', 'NO_SHOW')
                 """;
 
         BigDecimal total = jdbcTemplate.queryForObject(
@@ -282,6 +287,7 @@ public class ReportService {
                 JOIN doctor_sessions s ON s.id = a.session_id
                 WHERE p.status = 'COMPLETED'
                   AND s.session_date BETWEEN ? AND ?
+                  AND a.status NOT IN ('CANCELLED', 'NO_SHOW')
                 """;
 
         Long count = jdbcTemplate.queryForObject(
@@ -308,6 +314,7 @@ public class ReportService {
                 LEFT JOIN payments p ON p.appointment_id = a.id
                     AND p.status = 'COMPLETED'
                 WHERE s.session_date BETWEEN ? AND ?
+                  AND a.status NOT IN ('CANCELLED', 'NO_SHOW')
                 GROUP BY d.id, d.first_name, d.last_name
                 ORDER BY appointments DESC, revenue DESC
                 LIMIT 5
@@ -335,6 +342,7 @@ public class ReportService {
                        COUNT(r.id) AS review_count
                 FROM doctors d
                 JOIN reviews r ON r.doctor_id = d.id
+                    AND r.moderation_status = 'APPROVED'
                 GROUP BY d.id, d.first_name, d.last_name
                 ORDER BY average_rating DESC, review_count DESC
                 """;

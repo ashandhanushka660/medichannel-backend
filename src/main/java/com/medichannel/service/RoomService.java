@@ -90,12 +90,13 @@ public class RoomService {
         );
 
         Room saved = roomRepository.saveAndFlush(room);
-        auditLogService.log(
-                getActorEmail(),
+        auditLogService.logCurrent(
                 "ADMIN",
                 "Room created",
-                "Created room " + saved.getRoomNumber() + " (" + saved.getName() + ")",
-                "10.0.1.5"
+                "Room created (roomId=" + saved.getId()
+                        + ", roomNumber=" + saved.getRoomNumber() + ")",
+                null,
+                null
         );
         return toResponse(saved);
     }

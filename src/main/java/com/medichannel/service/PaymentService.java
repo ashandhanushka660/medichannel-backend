@@ -45,6 +45,7 @@ public class PaymentService {
     private final AppointmentAccessPolicy accessPolicy;
     private final NotificationService notificationService;
     private final SessionQueueService sessionQueueService;
+    private final AuditLogService auditLogService;
     private final Clock clock;
 
     public PaymentService(
@@ -54,6 +55,7 @@ public class PaymentService {
             AppointmentAccessPolicy accessPolicy,
             NotificationService notificationService,
             SessionQueueService sessionQueueService,
+            AuditLogService auditLogService,
             Clock clock
     ) {
         this.paymentRepository = paymentRepository;
@@ -62,6 +64,7 @@ public class PaymentService {
         this.accessPolicy = accessPolicy;
         this.notificationService = notificationService;
         this.sessionQueueService = sessionQueueService;
+        this.auditLogService = auditLogService;
         this.clock = clock;
     }
 
@@ -145,6 +148,20 @@ public class PaymentService {
             appointmentRepository.saveAndFlush(appointment);
 
             notifyParticipants(appointment, saved);
+
+            // Financial audit only: no clinical reason, diagnosis or
+            // patient identifier is included.
+            auditLogService.log(
+                    actorUserId,
+                    actorRole,
+                    "Payment recorded",
+                    "Payment recorded (appointmentId=" + appointmentId
+                            + ", method=" + request.method()
+                            + ", amount=" + saved.getAmount().toPlainString()
+                            + ", reference=" + saved.getPaymentReference() + ")",
+                    null,
+                    appointmentId
+            );
 
             // The doctor console enables "Start" as soon as the queue
             // shows the appointment as paid.

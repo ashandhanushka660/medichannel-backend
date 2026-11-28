@@ -154,13 +154,14 @@ public class DoctorSessionService {
             DoctorSession savedSession =
                     doctorSessionRepository.saveAndFlush(session);
 
-            auditLogService.log(
-                    getActorEmail(),
+            auditLogService.logCurrent(
                     "MANAGER",
                     "Session created",
-                    "Session scheduled for Dr. " + doctor.getFirstName() + " " + doctor.getLastName()
-                            + " on " + request.sessionDate() + " (" + request.startTime() + " - " + request.endTime() + ")",
-                    "10.0.4.18"
+                    "Session created (sessionId=" + savedSession.getId()
+                            + ", doctorId=" + doctor.getId()
+                            + ", date=" + request.sessionDate() + ")",
+                    null,
+                    null
             );
 
             try {
@@ -370,14 +371,13 @@ public class DoctorSessionService {
 
         appointmentRepository.flush();
         publishQueue(session);
-        auditLogService.log(
-                getActorEmail(),
+        auditLogService.logCurrent(
                 "MANAGER",
                 "Session cancelled",
-                "Session for Dr. " + session.getDoctor().getFirstName() + " " + session.getDoctor().getLastName()
-                        + " on " + session.getSessionDate() + " was cancelled ("
-                        + cancelledAppointments + " appointments cancelled).",
-                "10.0.4.18"
+                "Session cancelled (sessionId=" + session.getId()
+                        + ", appointmentsCancelled=" + cancelledAppointments + ")",
+                null,
+                null
         );
         return toResponse(session);
     }
@@ -426,13 +426,13 @@ public class DoctorSessionService {
             }
         }
 
-        auditLogService.log(
-                getActorEmail(),
+        auditLogService.logCurrent(
                 "MANAGER",
                 "Session delayed",
-                "Session for Dr. " + session.getDoctor().getFirstName() + " " + session.getDoctor().getLastName()
-                        + " delayed by " + delayMinutes + " minutes.",
-                "10.0.4.18"
+                "Session delayed (sessionId=" + session.getId()
+                        + ", minutes=" + delayMinutes + ")",
+                null,
+                null
         );
         return toResponse(session);
     }

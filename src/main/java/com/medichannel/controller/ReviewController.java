@@ -12,6 +12,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
+import com.medichannel.dto.common.PagedResponse;
 import com.medichannel.dto.review.DoctorReviewsResponse;
 import com.medichannel.dto.review.ReviewRequest;
 import com.medichannel.dto.review.ReviewResponse;
@@ -49,6 +50,18 @@ public class ReviewController {
         return ResponseEntity.ok(reviewService.getMyReviews(userId));
     }
 
+    @GetMapping("/reviews/me/paged")
+    public ResponseEntity<PagedResponse<ReviewResponse>> getMyReviewsPaged(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size
+    ) {
+        UUID userId = UUID.fromString(jwt.getSubject());
+        return ResponseEntity.ok(PagedResponse.from(
+                reviewService.getMyReviews(userId, page, size)
+        ));
+    }
+
     // Public doctor reviews and average rating.
     @GetMapping("/doctors/{doctorId}/reviews")
     public ResponseEntity<DoctorReviewsResponse> getDoctorReviews(
@@ -57,6 +70,17 @@ public class ReviewController {
         return ResponseEntity.ok(
                 reviewService.getDoctorReviews(doctorId)
         );
+    }
+
+    @GetMapping("/reviews/manage/paged")
+    public ResponseEntity<PagedResponse<ReviewResponse>> getFeedbackForModerationPaged(
+            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size
+    ) {
+        return ResponseEntity.ok(PagedResponse.from(
+                reviewService.getForModeration(status, page, size)
+        ));
     }
 
     // Manager feedback moderation.
@@ -78,7 +102,7 @@ public class ReviewController {
                 reviewId,
                 true,
                 userId,
-                clientIp(httpRequest)
+                null
         ));
     }
 
@@ -93,7 +117,7 @@ public class ReviewController {
                 reviewId,
                 false,
                 userId,
-                clientIp(httpRequest)
+                null
         ));
     }
 
@@ -104,7 +128,7 @@ public class ReviewController {
             HttpServletRequest httpRequest
     ) {
         UUID userId = UUID.fromString(jwt.getSubject());
-        reviewService.delete(reviewId, userId, clientIp(httpRequest));
+        reviewService.delete(reviewId, userId, null);
         return ResponseEntity.noContent().build();
     }
 

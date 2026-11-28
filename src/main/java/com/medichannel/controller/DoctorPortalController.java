@@ -4,7 +4,6 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
-import jakarta.servlet.http.HttpServletRequest;
 
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -164,13 +163,12 @@ public class DoctorPortalController {
     @PatchMapping("/appointments/{appointmentId}/hide")
     public ResponseEntity<Void> hideAppointment(
             @AuthenticationPrincipal Jwt jwt,
-            @PathVariable UUID appointmentId,
-            HttpServletRequest request
+            @PathVariable UUID appointmentId
     ) {
         appointmentService.hideDoctorAppointment(
                 userId(jwt),
                 appointmentId,
-                clientIp(request)
+                null
         );
         return ResponseEntity.noContent().build();
     }
@@ -213,13 +211,5 @@ public class DoctorPortalController {
 
     private UUID userId(Jwt jwt) {
         return UUID.fromString(jwt.getSubject());
-    }
-
-    private String clientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            return forwarded.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
     }
 }

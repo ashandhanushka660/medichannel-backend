@@ -129,6 +129,15 @@ public class AuthService {
             savedUser = userRepository.saveAndFlush(savedUser);
         }
 
+        // Account creation is an auditable account change. Only the immutable
+        // user id is recorded - never the email or any profile field.
+        auditAccount(
+                savedUser.getId(),
+                CUSTOMER_ROLE,
+                "Account created (CUSTOMER)",
+                "Account created (userId=" + savedUser.getId() + ")"
+        );
+
         String message = autoActivateRegistrations
                 ? "Registration successful. You can now sign in."
                 : "Registration received. Your account is pending activation.";
@@ -280,6 +289,13 @@ public class AuthService {
 
         userRepository.saveAndFlush(user);
         publishSessionRevoked(user.getId());
+
+        auditAccount(
+                user.getId(),
+                user.getRole().getName(),
+                "Password changed",
+                "Password changed (userId=" + user.getId() + ")"
+        );
     }
 
     @Transactional
@@ -288,12 +304,37 @@ public class AuthService {
             user.incrementTokenVersion();
             userRepository.saveAndFlush(user);
             publishSessionRevoked(user.getId());
+            auditAccount(
+                    user.getId(),
+                    user.getRole().getName(),
+                    "LOGOUT",
+                    "User signed out (userId=" + user.getId() + ")"
+            );
         });
     }
 
     private void publishSessionRevoked(UUID userId) {
         if (eventPublisher != null && userId != null) {
             eventPublisher.publishEvent(new WebSocketSessionRevokedEvent(userId));
+        }
+    }
+
+    /** Records a privacy-safe account change for the newly created/updated user. */
+    private void auditAccount(
+            UUID userId,
+            String role,
+            String action,
+            String details
+    ) {
+        if (auditLogService == null) {
+            return;
+        }
+
+        try {
+            auditLogService.log(userId, role, action, details, null, null);
+        } catch (RuntimeException e) {
+            org.slf4j.LoggerFactory.getLogger(AuthService.class)
+                    .warn("Unable to record account audit event: {}", e.getMessage());
         }
     }
 

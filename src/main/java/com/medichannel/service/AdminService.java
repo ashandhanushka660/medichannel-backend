@@ -152,6 +152,7 @@ public class AdminService {
         user.activateByAdministrator();
 
         notifyAccountChange(user, "Your account has been activated.");
+        auditAccountChange(actor, user, "Account activated");
 
         return toUserResponse(user);
     }
@@ -169,6 +170,7 @@ public class AdminService {
         user.suspend();
 
         notifyAccountChange(user, "Your account has been suspended.");
+        auditAccountChange(actor, user, "Account suspended");
 
         return toUserResponse(user);
     }
@@ -186,6 +188,7 @@ public class AdminService {
         user.disable();
 
         notifyAccountChange(user, "Your account has been disabled.");
+        auditAccountChange(actor, user, "Account disabled");
 
         return toUserResponse(user);
     }
@@ -200,7 +203,20 @@ public class AdminService {
         ensureCanManage(actor, user);
 
         user.unlock();
+        auditAccountChange(actor, user, "Account unlocked");
         return toUserResponse(user);
+    }
+
+    private void auditAccountChange(User actor, User user, String action) {
+        auditLogService.log(
+                actor.getId(),
+                actor.getRole().getName(),
+                action,
+                action + " (userId=" + user.getId() + ", status="
+                        + user.getAccountStatus() + ")",
+                null,
+                null
+        );
     }
 
     /**
@@ -244,12 +260,12 @@ public class AdminService {
 
         User saved = userRepository.saveAndFlush(manager);
 
-        auditLogService.log(
-                actingAdminId == null ? "system" : findUser(actingAdminId).getEmail(),
+        auditLogService.logCurrent(
                 "ADMIN",
                 "Account created (MANAGER)",
-                "Manager account created for " + normalizedEmail,
-                "0.0.0.0"
+                "Manager account created (userId=" + saved.getId() + ")",
+                null,
+                null
         );
 
         return toUserResponse(saved);
@@ -340,12 +356,12 @@ public class AdminService {
             patientRepository.saveAndFlush(patient);
         }
 
-        auditLogService.log(
-                actor.getEmail(),
+        auditLogService.logCurrent(
                 actorRole,
                 "Account created (" + role + ")",
-                "Account created for " + normalizedEmail,
-                "0.0.0.0"
+                "Account created (userId=" + saved.getId() + ", role=" + role + ")",
+                null,
+                null
         );
 
         return toUserResponse(saved);
@@ -400,12 +416,12 @@ public class AdminService {
 
         User saved = userRepository.saveAndFlush(user);
 
-        auditLogService.log(
-                actor.getEmail(),
+        auditLogService.logCurrent(
                 actor.getRole().getName(),
                 "Account updated",
-                "Account details updated for " + saved.getEmail(),
-                "0.0.0.0"
+                "Account details updated (userId=" + saved.getId() + ")",
+                null,
+                null
         );
 
         return toUserResponse(saved);
@@ -441,12 +457,12 @@ public class AdminService {
             doctorRepository.save(doctor);
         });
 
-        auditLogService.log(
-                actor.getEmail(),
+        auditLogService.logCurrent(
                 actor.getRole().getName(),
                 "Account deleted",
-                "Account permanently disabled for " + user.getEmail(),
-                "0.0.0.0"
+                "Account permanently disabled (userId=" + user.getId() + ")",
+                null,
+                null
         );
 
         return toUserResponse(user);
@@ -512,12 +528,12 @@ public class AdminService {
             );
         }
 
-        auditLogService.log(
-                actingAdminId == null ? "system" : findUser(actingAdminId).getEmail(),
+        auditLogService.logCurrent(
                 "ADMIN",
                 "Staff password reset",
-                "Password reset for " + user.getEmail() + " (" + role + ")",
-                "0.0.0.0"
+                "Password reset (userId=" + saved.getId() + ", role=" + role + ")",
+                null,
+                null
         );
 
         return toUserResponse(saved);
@@ -525,19 +541,21 @@ public class AdminService {
 
     @Transactional(readOnly = true)
     public AdminStatsResponse getStats() {
-        long totalAppointments = appointmentRepository.count();
-        long completedPayments = paymentRepository.countByStatus(
-                PaymentTransactionStatus.COMPLETED
+        // All non-closed appointments are still "booked" from the hospital's
+        // point of view. Counting only BOOKED understates the live workload.
+        List<AppointmentStatus> activeStatuses = List.of(
+                AppointmentStatus.BOOKED,
+                AppointmentStatus.CHECKED_IN,
+                AppointmentStatus.ARRIVED,
+                AppointmentStatus.IN_CONSULTATION
         );
 
         return new AdminStatsResponse(
                 userRepository.count(),
                 doctorRepository.count(),
                 patientRepository.count(),
-                totalAppointments,
-                appointmentRepository.countByStatus(
-                        AppointmentStatus.BOOKED
-                ),
+                appointmentRepository.count(),
+                appointmentRepository.countByStatusIn(activeStatuses),
                 appointmentRepository.countByStatus(
                         AppointmentStatus.COMPLETED
                 ),
@@ -547,8 +565,10 @@ public class AdminService {
                 appointmentRepository.countByStatus(
                         AppointmentStatus.NO_SHOW
                 ),
-                completedPayments,
-                paymentRepository.sumAmountByStatus(
+                paymentRepository.countActiveByStatus(
+                        PaymentTransactionStatus.COMPLETED
+                ),
+                paymentRepository.sumActiveAmountByStatus(
                         PaymentTransactionStatus.COMPLETED
                 )
         );

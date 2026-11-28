@@ -6,6 +6,9 @@ import java.util.List;
 import java.util.UUID;
 
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -163,6 +166,52 @@ public class ReviewService {
                 .toList();
     }
 
+    @Transactional(readOnly = true)
+    public Page<ReviewResponse> getMyReviews(
+            UUID patientUserId,
+            int page,
+            int size
+    ) {
+        return reviewRepository.findByPatient_User_Id(
+                        patientUserId,
+                        PageRequest.of(
+                                Math.max(page, 0),
+                                normalizeSize(size),
+                                Sort.by(Sort.Direction.DESC, "createdAt")
+                                        .and(Sort.by(Sort.Direction.DESC, "id"))
+                        )
+                )
+                .map(this::toResponse);
+    }
+
+    private int normalizeSize(int size) {
+        return Math.min(Math.max(size, 1), 100);
+    }
+
+    // Manager feedback moderation.
+    @Transactional(readOnly = true)
+    public Page<ReviewResponse> getForModeration(
+            String status,
+            int page,
+            int size
+    ) {
+        PageRequest pageable = PageRequest.of(
+                Math.max(page, 0),
+                normalizeSize(size),
+                Sort.by(Sort.Direction.DESC, "createdAt")
+                        .and(Sort.by(Sort.Direction.DESC, "id"))
+        );
+
+        Page<Review> reviews = status == null || status.isBlank()
+                ? reviewRepository.findAll(pageable)
+                : reviewRepository.findByModerationStatus(
+                        status.trim().toUpperCase(),
+                        pageable
+                );
+
+        return reviews.map(this::toResponse);
+    }
+
     // Manager feedback moderation.
     @Transactional(readOnly = true)
     public List<ReviewResponse> getForModeration(String status) {
@@ -194,11 +243,12 @@ public class ReviewService {
         }
 
         auditLogService.log(
-                actorEmail(actorUserId),
+                actorUserId,
                 actorRole(actorUserId),
                 approve ? "FEEDBACK_APPROVED" : "FEEDBACK_HIDDEN",
                 "Feedback " + reviewId,
-                ipAddress
+                ipAddress,
+                null
         );
 
         return toResponse(review);
@@ -217,11 +267,12 @@ public class ReviewService {
 
         reviewRepository.delete(review);
         auditLogService.log(
-                actorEmail(actorUserId),
+                actorUserId,
                 actorRole(actorUserId),
                 "FEEDBACK_DELETED",
                 "Feedback " + reviewId,
-                ipAddress
+                ipAddress,
+                null
         );
     }
 

@@ -46,4 +46,30 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
             UUID paymentId,
             UUID userId
     );
+
+    /**
+     * Counts only payments that still correspond to an active appointment.
+     * A cancelled or missed appointment must not inflate revenue reports.
+     */
+    @Query("""
+            SELECT COUNT(p)
+            FROM Payment p
+            WHERE p.status = :status
+              AND p.appointment.status NOT IN
+                  (com.medichannel.enums.AppointmentStatus.CANCELLED,
+                   com.medichannel.enums.AppointmentStatus.NO_SHOW)
+            """)
+    long countActiveByStatus(@Param("status") PaymentTransactionStatus status);
+
+    @Query("""
+            SELECT COALESCE(SUM(p.amount), 0)
+            FROM Payment p
+            WHERE p.status = :status
+              AND p.appointment.status NOT IN
+                  (com.medichannel.enums.AppointmentStatus.CANCELLED,
+                   com.medichannel.enums.AppointmentStatus.NO_SHOW)
+            """)
+    BigDecimal sumActiveAmountByStatus(
+            @Param("status") PaymentTransactionStatus status
+    );
 }

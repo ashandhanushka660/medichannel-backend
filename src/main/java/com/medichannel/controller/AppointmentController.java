@@ -120,6 +120,22 @@ public class AppointmentController {
     }
 
     /**
+     * Audit and notify the other participant when a consultation room is
+     * opened. The audit entry contains only ids, time and client IP.
+     */
+    @PostMapping("/{appointmentId}/consultation/join")
+    public ResponseEntity<Void> joinConsultation(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID appointmentId
+    ) {
+        appointmentService.recordConsultationJoin(
+                UUID.fromString(jwt.getSubject()),
+                appointmentId
+        );
+        return ResponseEntity.noContent().build();
+    }
+
+    /**
      * Clear a closed appointment from the patient's own history view. The
      * clinical and payment records are retained.
      */
@@ -132,7 +148,7 @@ public class AppointmentController {
         appointmentService.hideMyAppointment(
                 UUID.fromString(jwt.getSubject()),
                 appointmentId,
-                clientIp(request)
+                null
         );
         return ResponseEntity.noContent().build();
     }
