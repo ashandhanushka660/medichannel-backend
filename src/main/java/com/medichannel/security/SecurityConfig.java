@@ -350,6 +350,15 @@ public class SecurityConfig {
                                 "/api/v1/specialisations/**"
                         ).hasAnyRole("ADMIN", "MANAGER")
 
+                        // Manager/admin session management view (all statuses,
+                        // including today). Must be before the public session
+                        // discovery rule so /sessions/manage is not treated as
+                        // public.
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/sessions/manage"
+                        ).hasAnyRole("ADMIN", "MANAGER")
+
                         // Public session discovery. The per-session queue is
                         // deliberately not public: the guest dashboard reads
                         // live queue summaries from /public/doctors, while the

@@ -22,8 +22,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.medichannel.config.ClinicSchedule;
 import com.medichannel.dto.common.PagedResponse;
+import com.medichannel.dto.queue.SessionQueueSummary;
 import com.medichannel.dto.session.DoctorSessionRequest;
 import com.medichannel.dto.session.DoctorSessionResponse;
+import com.medichannel.dto.session.ManagerSessionResponse;
 import com.medichannel.entity.Appointment;
 import com.medichannel.entity.Doctor;
 import com.medichannel.entity.DoctorSession;
@@ -631,6 +633,56 @@ public class DoctorSessionService {
         );
     }
 
+    // Manager/admin list: all statuses, including today's sessions that the
+    // public booking feed intentionally hides after cutoff.
+    @Transactional(readOnly = true)
+    public PagedResponse<ManagerSessionResponse> getManagerSessions(
+            LocalDate fromDate,
+            LocalDate toDate,
+            SessionStatus status,
+            int page,
+            int size
+    ) {
+        if (page < 0) {
+            throw new IllegalArgumentException("Page index must not be negative.");
+        }
+        if (size <= 0) {
+            throw new IllegalArgumentException("Page size must be greater than zero.");
+        }
+        if (size > 100) {
+            throw new IllegalArgumentException("Page size must not exceed 100.");
+        }
+
+        if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
+            LocalDate earlier = fromDate;
+            fromDate = toDate;
+            toDate = earlier;
+        }
+
+        Pageable pageable = PageRequest.of(page, size);
+        Page<DoctorSession> sessionsPage = doctorSessionRepository.findManagerSessionsPage(
+                fromDate,
+                toDate,
+                status,
+                pageable
+        );
+
+        List<DoctorSession> sessions = sessionsPage.getContent();
+        Map<UUID, Long> activeCounts = activeCountsBySessionId(
+                sessions.stream().map(DoctorSession::getId).toList()
+        );
+        Map<UUID, SessionQueueSummary> queueSummaries =
+                sessionQueueService.buildSummaries(sessions);
+
+        return PagedResponse.from(
+                sessionsPage.map(session -> toManagerResponse(
+                        session,
+                        activeCounts.getOrDefault(session.getId(), 0L),
+                        queueSummaries.get(session.getId())
+                ))
+        );
+    }
+
     // Get the details of one session.
     @Transactional(readOnly = true)
     public DoctorSessionResponse getSession(UUID sessionId) {
@@ -899,6 +951,42 @@ public class DoctorSessionService {
                 session.getFeeLkr(),
                 session.getDelayMinutes(),
                 session.getStatus(),
+                session.getCreatedAt(),
+                session.getUpdatedAt()
+        );
+    }
+
+    private ManagerSessionResponse toManagerResponse(
+            DoctorSession session,
+            long activeAppointments,
+            SessionQueueSummary queue
+    ) {
+        Doctor doctor = session.getDoctor();
+        Room room = session.getRoom();
+
+        return new ManagerSessionResponse(
+                session.getId(),
+                doctor.getId(),
+                doctor.getFirstName() + " " + doctor.getLastName(),
+                doctor.isAvailable(),
+                doctor.getSpecialisation().getName(),
+                room != null ? room.getId() : null,
+                room != null ? room.getRoomNumber() : null,
+                session.getSessionDate(),
+                session.getStartTime(),
+                session.getEndTime(),
+                session.getConsultationType(),
+                session.getMaxAppointments(),
+                Math.max(
+                        0,
+                        session.getMaxAppointments() - (int) activeAppointments
+                ),
+                session.getMinutesPerPatient(),
+                session.getFeeLkr(),
+                session.getDelayMinutes(),
+                session.getStatus(),
+                queue == null ? null : queue.nowServing(),
+                queue == null ? null : queue.nextNumber(),
                 session.getCreatedAt(),
                 session.getUpdatedAt()
         );

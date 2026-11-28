@@ -365,4 +365,38 @@ public interface DoctorSessionRepository
             @Param("cancelledStatus") SessionStatus cancelledStatus,
             @Param("excludedSessionId") UUID excludedSessionId
     );
+
+    /**
+     * Manager/admin session list. Unlike the public discovery feed, this
+     * includes all statuses (OPEN, SCHEDULED, IN_PROGRESS, COMPLETED,
+     * CANCELLED) and includes sessions that have already started or passed
+     * the public booking cutoff, so the dashboard can show today's reality.
+     */
+    @Query(
+        value = """
+            SELECT s
+            FROM DoctorSession s
+            JOIN FETCH s.doctor d
+            JOIN FETCH d.specialisation sp
+            JOIN FETCH d.user u
+            LEFT JOIN FETCH s.room r
+            WHERE (:fromDate IS NULL OR s.sessionDate >= :fromDate)
+              AND (:toDate IS NULL OR s.sessionDate <= :toDate)
+              AND (:status IS NULL OR s.status = :status)
+            ORDER BY s.sessionDate ASC, s.startTime ASC, LOWER(d.firstName) ASC, LOWER(d.lastName) ASC, s.id ASC
+            """,
+        countQuery = """
+            SELECT COUNT(s)
+            FROM DoctorSession s
+            WHERE (:fromDate IS NULL OR s.sessionDate >= :fromDate)
+              AND (:toDate IS NULL OR s.sessionDate <= :toDate)
+              AND (:status IS NULL OR s.status = :status)
+            """
+    )
+    Page<DoctorSession> findManagerSessionsPage(
+            @Param("fromDate") LocalDate fromDate,
+            @Param("toDate") LocalDate toDate,
+            @Param("status") SessionStatus status,
+            Pageable pageable
+    );
 }

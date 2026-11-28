@@ -16,9 +16,11 @@ import org.springframework.web.bind.annotation.*;
 import com.medichannel.dto.common.PagedResponse;
 import com.medichannel.dto.session.DoctorSessionRequest;
 import com.medichannel.dto.session.DoctorSessionResponse;
+import com.medichannel.dto.session.ManagerSessionResponse;
 import com.medichannel.dto.session.SessionCancellationRequest;
 import com.medichannel.dto.session.SessionDelayRequest;
 import com.medichannel.enums.ConsultationType;
+import com.medichannel.enums.SessionStatus;
 import com.medichannel.service.DoctorSessionService;
 
 @RestController
@@ -86,6 +88,20 @@ public class DoctorSessionController {
                         page,
                         size
                 )
+        );
+    }
+
+    // Manager/admin session management: all statuses, including today.
+    @GetMapping("/manage")
+    public ResponseEntity<PagedResponse<ManagerSessionResponse>> getManagerSessions(
+            @RequestParam(required = false) LocalDate from,
+            @RequestParam(required = false) LocalDate to,
+            @RequestParam(required = false) SessionStatus status,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size
+    ) {
+        return ResponseEntity.ok(
+                doctorSessionService.getManagerSessions(from, to, status, page, size)
         );
     }
 
