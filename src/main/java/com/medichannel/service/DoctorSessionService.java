@@ -55,6 +55,12 @@ public class DoctorSessionService {
                     AppointmentStatus.IN_CONSULTATION
             );
 
+    // The manager paged query compares against concrete LocalDate bounds.
+    // Binding null into "? IS NULL" predicates makes Postgres unable to infer
+    // the parameter type, so omitted filters use safe inclusive sentinels.
+    private static final LocalDate MANAGER_DATE_MIN = LocalDate.of(1900, 1, 1);
+    private static final LocalDate MANAGER_DATE_MAX = LocalDate.of(9999, 12, 31);
+
     private final DoctorSessionRepository doctorSessionRepository;
     private final DoctorRepository doctorRepository;
     private final RoomRepository roomRepository;
@@ -658,21 +664,23 @@ public class DoctorSessionService {
             throw new IllegalArgumentException("Page size must not exceed 100.");
         }
 
-        if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
-            LocalDate earlier = fromDate;
-            fromDate = toDate;
-            toDate = earlier;
+        LocalDate lowerBound = fromDate == null ? MANAGER_DATE_MIN : fromDate;
+        LocalDate upperBound = toDate == null ? MANAGER_DATE_MAX : toDate;
+        if (lowerBound.isAfter(upperBound)) {
+            LocalDate earlier = lowerBound;
+            lowerBound = upperBound;
+            upperBound = earlier;
         }
 
         Pageable pageable = PageRequest.of(page, size);
         // Postgres cannot infer the type of an untyped NULL bind parameter in
-        // "? IS NULL" predicates. Always bind a typed collection.
+        // "? IS NULL" predicates. Bind concrete dates and a typed collection.
         List<SessionStatus> statuses = status == null
                 ? List.of(SessionStatus.values())
                 : List.of(status);
         Page<DoctorSession> sessionsPage = doctorSessionRepository.findManagerSessionsPage(
-                fromDate,
-                toDate,
+                lowerBound,
+                upperBound,
                 statuses,
                 pageable
         );

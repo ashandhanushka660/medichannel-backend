@@ -192,7 +192,7 @@ public class ManagerSessionPaginationUnitTests {
     }
 
     @Test
-    @DisplayName("Manager sessions query types optional date parameters for Postgres")
+    @DisplayName("Manager sessions query binds typed date comparisons only")
     void managerSessionQueryTypesOptionalDateParameters() throws Exception {
         Query query = DoctorSessionRepository.class
                 .getMethod(
@@ -206,10 +206,27 @@ public class ManagerSessionPaginationUnitTests {
 
         assertThat(query).isNotNull();
         assertThat(query.value())
-                .contains("CAST(:fromDate AS date)", "CAST(:toDate AS date)");
+                .contains("s.sessionDate >= :fromDate", "s.sessionDate <= :toDate");
         assertThat(query.countQuery())
-                .contains("CAST(:fromDate AS date)", "CAST(:toDate AS date)");
-        assertThat(query.value()).doesNotContain("(:fromDate IS NULL", "(:toDate IS NULL");
+                .contains("s.sessionDate >= :fromDate", "s.sessionDate <= :toDate");
+        assertThat(query.value()).doesNotContain("IS NULL", "CAST(:fromDate", "CAST(:toDate");
+        assertThat(query.countQuery()).doesNotContain("IS NULL", "CAST(:fromDate", "CAST(:toDate");
+    }
+
+    @Test
+    @DisplayName("Manager sessions uses concrete bounds when dates are omitted")
+    void usesConcreteBoundsForOmittedDates() {
+        when(doctorSessionRepository.findManagerSessionsPage(any(), any(), any(), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 25), 0));
+
+        doctorSessionService.getManagerSessions(null, null, null, 0, 25);
+
+        verify(doctorSessionRepository).findManagerSessionsPage(
+                eq(LocalDate.of(1900, 1, 1)),
+                eq(LocalDate.of(9999, 12, 31)),
+                eq(List.of(SessionStatus.values())),
+                eq(PageRequest.of(0, 25))
+        );
     }
 
     @Test
