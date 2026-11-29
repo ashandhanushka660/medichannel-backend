@@ -16,6 +16,7 @@ import org.springframework.stereotype.Repository;
 import com.medichannel.entity.Appointment;
 import com.medichannel.enums.AppointmentStatus;
 import com.medichannel.enums.PaymentStatus;
+import com.medichannel.enums.SessionStatus;
 
 @Repository
 public interface AppointmentRepository
@@ -159,12 +160,31 @@ public interface AppointmentRepository
                     AppointmentStatus status
             );
 
-    // Waiting patients who can be called next, in queue-number order.
-    List<Appointment>
-            findBySession_IdAndStatusInOrderByAppointmentNumberAsc(
-                    UUID sessionId,
-                    List<AppointmentStatus> statuses
-            );
+    /**
+     * The doctor's waiting patients in one strict chronological queue. A
+     * lower session date always comes before a future one; within a session
+     * the database-allocated appointment number decides the order. This is
+     * the only source used when advancing, so a later appointment can never
+     * jump ahead of an earlier one.
+     */
+    @Query("""
+            SELECT a
+            FROM Appointment a
+            JOIN a.session s
+            WHERE s.doctor.user.id = :doctorUserId
+              AND a.status IN :statuses
+              AND a.doctorHiddenAt IS NULL
+              AND s.status IN :sessionStatuses
+            ORDER BY s.sessionDate ASC,
+                     s.startTime ASC,
+                     a.appointmentNumber ASC,
+                     a.id ASC
+            """)
+    List<Appointment> findNextWaitingByDoctorUserId(
+            @Param("doctorUserId") UUID doctorUserId,
+            @Param("statuses") Collection<AppointmentStatus> statuses,
+            @Param("sessionStatuses") Collection<SessionStatus> sessionStatuses
+    );
 
     Optional<Appointment>
             findFirstBySession_IdAndStatusAndPaymentStatusOrderByAppointmentNumberAsc(

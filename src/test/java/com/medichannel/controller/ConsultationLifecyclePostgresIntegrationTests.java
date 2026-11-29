@@ -357,6 +357,142 @@ class ConsultationLifecyclePostgresIntegrationTests {
     }
 
     @Test
+    void completeAndAdvanceFollowsChronologicalSessionDateBeforeLaterSession()
+            throws Exception {
+
+        TestFixture fixture = createFixture();
+
+        String currentId = bookAppointment(
+                fixture.sessionId(),
+                fixture.patientUserId()
+        );
+        // This future-session patient is booked before the patient in the
+        // earlier session. Appointment number alone must not put them first.
+        String futureId = bookAppointment(
+                fixture.secondSessionId(),
+                fixture.patientUserId()
+        );
+        String earlierSessionNextId = bookAppointment(
+                fixture.sessionId(),
+                fixture.secondPatientUserId()
+        );
+
+        acceptAppointment(currentId, fixture.doctorUserId());
+        acceptAppointment(futureId, fixture.doctorUserId());
+        acceptAppointment(earlierSessionNextId, fixture.doctorUserId());
+        recordPayment(currentId, fixture.patientUserId());
+        recordPayment(futureId, fixture.patientUserId());
+        recordPayment(earlierSessionNextId, fixture.secondPatientUserId());
+        checkIn(currentId, fixture.patientUserId());
+        checkIn(futureId, fixture.patientUserId());
+        checkIn(earlierSessionNextId, fixture.secondPatientUserId());
+        markArrived(currentId, fixture.doctorUserId());
+        startConsultation(currentId, fixture.doctorUserId());
+
+        mockMvc.perform(
+                patch(DOCTOR_URL + "/" + currentId + "/complete-and-advance")
+                        .with(doctorJwt(fixture.doctorUserId()))
+        )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.completed.status")
+                        .value("COMPLETED"))
+                .andExpect(jsonPath("$.next.appointmentId")
+                        .value(earlierSessionNextId))
+                .andExpect(jsonPath("$.next.appointmentNumber").value(2))
+                .andExpect(jsonPath("$.next.status")
+                        .value("IN_CONSULTATION"))
+                .andExpect(jsonPath("$.paymentRequired").value(false));
+
+        java.util.Map<String, Object> futureRow = jdbcTemplate.queryForMap(
+                """
+                SELECT status, arrived_at, consultation_started_at
+                FROM appointments
+                WHERE id = ?
+                """,
+                UUID.fromString(futureId)
+        );
+
+        assertThat(futureRow.get("status")).isEqualTo("CHECKED_IN");
+        assertThat(futureRow.get("arrived_at")).isNull();
+        assertThat(futureRow.get("consultation_started_at")).isNull();
+    }
+
+    @Test
+    void completeAndAdvanceNeverSkipsAnUnpaidEarlierPatient()
+            throws Exception {
+
+        TestFixture fixture = createFixture();
+
+        String currentId = bookAppointment(
+                fixture.sessionId(),
+                fixture.patientUserId()
+        );
+        String unpaidNextId = bookAppointment(
+                fixture.sessionId(),
+                fixture.secondPatientUserId()
+        );
+        String paidLaterId = bookAppointment(
+                fixture.sessionId(),
+                fixture.thirdPatientUserId()
+        );
+
+        acceptAppointment(currentId, fixture.doctorUserId());
+        acceptAppointment(unpaidNextId, fixture.doctorUserId());
+        acceptAppointment(paidLaterId, fixture.doctorUserId());
+        recordPayment(currentId, fixture.patientUserId());
+        recordPayment(unpaidNextId, fixture.secondPatientUserId());
+        recordPayment(paidLaterId, fixture.thirdPatientUserId());
+        checkIn(currentId, fixture.patientUserId());
+        checkIn(unpaidNextId, fixture.secondPatientUserId());
+        checkIn(paidLaterId, fixture.thirdPatientUserId());
+
+        // Check-in requires payment. Simulate an outstanding bill appearing
+        // afterwards so the doctor cannot skip this lower-number patient.
+        entityManager.flush();
+        jdbcTemplate.update(
+                "UPDATE appointments "
+                        + "SET payment_status = 'PENDING', payment_method = NULL "
+                        + "WHERE id = ?",
+                UUID.fromString(unpaidNextId)
+        );
+        entityManager.clear();
+
+        markArrived(currentId, fixture.doctorUserId());
+        startConsultation(currentId, fixture.doctorUserId());
+
+        mockMvc.perform(
+                patch(DOCTOR_URL + "/" + currentId + "/complete-and-advance")
+                        .with(doctorJwt(fixture.doctorUserId()))
+        )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.next")
+                        .value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.paymentRequired").value(true));
+
+        for (String id : java.util.List.of(unpaidNextId, paidLaterId)) {
+            java.util.Map<String, Object> row = jdbcTemplate.queryForMap(
+                    """
+                    SELECT status, consultation_started_at
+                    FROM appointments
+                    WHERE id = ?
+                    """,
+                    UUID.fromString(id)
+            );
+
+            assertThat(row.get("status")).isEqualTo("CHECKED_IN");
+            assertThat(row.get("consultation_started_at")).isNull();
+        }
+
+        assertThat(notificationRepository
+                .findByUser_IdOrderByCreatedAtDesc(fixture.thirdPatientUserId()))
+                .extracting(Notification::getType)
+                .doesNotContain(
+                        NotificationType.CALLED,
+                        NotificationType.CONSULTATION_STARTED
+                );
+    }
+
+    @Test
     void completeAndAdvanceDoesNotCallAnUnpaidPatient() throws Exception {
 
         TestFixture fixture = createFixture();
@@ -1124,6 +1260,10 @@ class ConsultationLifecyclePostgresIntegrationTests {
         String responseBody = mockMvc.perform(
                 post(APPOINTMENTS_URL)
                         .with(customerJwt(patientUserId))
+                        // Give each test booking its own client key so the
+                        // production 15/minute booking limit cannot leak
+                        // across otherwise independent integration tests.
+                        .header("X-Forwarded-For", UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(
                                 java.util.Map.of(
@@ -1347,6 +1487,26 @@ class ConsultationLifecyclePostgresIntegrationTests {
                 )
         );
 
+        User thirdPatientUser = new User(
+                customerRole,
+                "lifecycle.patient.third." + unique + "@example.test",
+                "test-password-hash"
+        );
+        thirdPatientUser.activateAfterVerification();
+        thirdPatientUser = userRepository.saveAndFlush(thirdPatientUser);
+
+        Patient thirdPatient = patientRepository.saveAndFlush(
+                new Patient(
+                        thirdPatientUser,
+                        dataProtectionService.encrypt("Third"),
+                        dataProtectionService.encrypt("Patient"),
+                        dataProtectionService.encrypt("0771234569"),
+                        null,
+                        dataProtectionService.encrypt("2002-01-01"),
+                        dataProtectionService.encrypt("OTHER")
+                )
+        );
+
         Room room = roomRepository.saveAndFlush(
                 new Room(
                         "LIFECYCLE-" + unique.substring(0, 12),
@@ -1403,6 +1563,8 @@ class ConsultationLifecyclePostgresIntegrationTests {
                 patient.getId(),
                 secondPatientUser.getId(),
                 secondPatient.getId(),
+                thirdPatientUser.getId(),
+                thirdPatient.getId(),
                 firstSession.getId(),
                 secondSession.getId()
         );
@@ -1461,6 +1623,8 @@ class ConsultationLifecyclePostgresIntegrationTests {
             UUID patientId,
             UUID secondPatientUserId,
             UUID secondPatientId,
+            UUID thirdPatientUserId,
+            UUID thirdPatientId,
             UUID sessionId,
             UUID secondSessionId
     ) {

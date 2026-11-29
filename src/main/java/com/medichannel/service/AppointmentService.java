@@ -1348,10 +1348,11 @@ public class AppointmentService {
     }
 
     /**
-     * Complete the appointment in progress and immediately start the
-     * next waiting patient who has paid. A checked-in patient is
-     * auto-marked as arrived before the consultation starts. Numbers
-     * are never reused; only the queue pointer moves.
+     * Complete the appointment in progress and immediately start the next
+     * waiting patient in strict chronological order (session date, start
+     * time, appointment number) who has paid. A checked-in patient is
+     * auto-marked as arrived before the consultation starts. Numbers are
+     * never reused; only the queue pointer moves.
      */
     @Transactional
     public CompleteAndAdvanceResponse completeAndAdvance(
@@ -1369,7 +1370,8 @@ public class AppointmentService {
             );
         }
 
-        DoctorSession session = appointment.getSession();
+        DoctorSession completedSession = appointment.getSession();
+        DoctorSession queueSession = completedSession;
 
         appointment.complete(clock.instant());
 
@@ -1388,67 +1390,70 @@ public class AppointmentService {
         DoctorAppointmentResponse nextResponse = null;
         boolean paymentRequired = false;
 
-        boolean sessionActive =
-                session.getStatus() == SessionStatus.OPEN
-                        || session.getStatus() == SessionStatus.IN_PROGRESS;
+        // One chronological doctor-wide queue: earlier session dates,
+        // earlier start times, then ascending appointment numbers. The first
+        // waiting patient is authoritative; a later patient never jumps
+        // ahead just because they are paid or belong to another session.
+        List<Appointment> waiting = appointmentRepository
+                .findNextWaitingByDoctorUserId(
+                        doctorUserId,
+                        List.of(
+                                AppointmentStatus.ARRIVED,
+                                AppointmentStatus.CHECKED_IN
+                        ),
+                        List.of(
+                                SessionStatus.OPEN,
+                                SessionStatus.IN_PROGRESS
+                        )
+                );
 
-        if (sessionActive) {
-            List<Appointment> waiting = appointmentRepository
-                    .findBySession_IdAndStatusInOrderByAppointmentNumberAsc(
-                            session.getId(),
-                            List.of(
-                                    AppointmentStatus.ARRIVED,
-                                    AppointmentStatus.CHECKED_IN
-                            )
-                    );
+        if (!waiting.isEmpty()) {
+            Appointment candidate = waiting.get(0);
+            queueSession = candidate.getSession();
 
-            if (!waiting.isEmpty()) {
-                Appointment candidate = waiting.get(0);
-
-                if (candidate.getPaymentStatus() != PaymentStatus.PAID
-                        || !"ACCEPTED".equals(
-                                candidate.getAcceptanceStatus()
-                        )) {
-                    paymentRequired = true;
-                } else {
-                    // A paid, accepted patient who has only checked in is
-                    // recorded as arrived here, with the same audit and
-                    // notifications as the explicit doctor action.
-                    if (candidate.getStatus()
-                            == AppointmentStatus.CHECKED_IN) {
-                        markArrived(doctorUserId, candidate.getId());
-                        candidate = appointmentRepository
-                                .findById(candidate.getId())
-                                .orElse(candidate);
-                    }
-
-                    startConsultation(doctorUserId, candidate.getId());
-
-                    Appointment started = appointmentRepository
+            if (candidate.getPaymentStatus() != PaymentStatus.PAID
+                    || !"ACCEPTED".equals(
+                            candidate.getAcceptanceStatus()
+                    )) {
+                paymentRequired = true;
+            } else {
+                // A paid, accepted patient who has only checked in is
+                // recorded as arrived here, with the same audit and
+                // notifications as the explicit doctor action.
+                if (candidate.getStatus()
+                        == AppointmentStatus.CHECKED_IN) {
+                    markArrived(doctorUserId, candidate.getId());
+                    candidate = appointmentRepository
                             .findById(candidate.getId())
                             .orElse(candidate);
-
-                    // The next patient's room flips from "waiting" to
-                    // "in consultation" without a page reload.
-                    sessionQueueService.broadcastAppointmentStatus(
-                            started.getId(),
-                            started.getStatus(),
-                            clock.instant()
-                    );
-
-                    // RT-04: being called is distinct from the
-                    // CONSULTATION_STARTED notification sent by the
-                    // explicit start endpoint.
-                    notificationService.createOnceForAppointment(
-                            started.getPatient().getUser().getId(),
-                            NotificationType.CALLED,
-                            "You are next",
-                            "You have been called. Please proceed to the consultation room.",
-                            started.getId()
-                    );
-
-                    nextResponse = toDoctorResponse(started);
                 }
+
+                startConsultation(doctorUserId, candidate.getId());
+
+                Appointment started = appointmentRepository
+                        .findById(candidate.getId())
+                        .orElse(candidate);
+
+                // The next patient's room flips from "waiting" to
+                // "in consultation" without a page reload.
+                sessionQueueService.broadcastAppointmentStatus(
+                        started.getId(),
+                        started.getStatus(),
+                        clock.instant()
+                );
+
+                // RT-04: being called is distinct from the
+                // CONSULTATION_STARTED notification sent by the
+                // explicit start endpoint.
+                notificationService.createOnceForAppointment(
+                        started.getPatient().getUser().getId(),
+                        NotificationType.CALLED,
+                        "You are next",
+                        "You have been called. Please proceed to the consultation room.",
+                        started.getId()
+                );
+
+                nextResponse = toDoctorResponse(started);
             }
         }
 
@@ -1458,7 +1463,7 @@ public class AppointmentService {
                 toDoctorResponse(completed),
                 nextResponse,
                 paymentRequired,
-                buildQueueResponse(session)
+                buildQueueResponse(queueSession)
         );
     }
 
