@@ -371,6 +371,8 @@ public interface DoctorSessionRepository
      * includes all statuses (OPEN, SCHEDULED, IN_PROGRESS, COMPLETED,
      * CANCELLED) and includes sessions that have already started or passed
      * the public booking cutoff, so the dashboard can show today's reality.
+     * Optional date parameters are explicitly cast: Postgres cannot infer the
+     * type of a bare bind parameter that appears only in an IS NULL predicate.
      */
     @Query(
         value = """
@@ -380,16 +382,16 @@ public interface DoctorSessionRepository
             JOIN FETCH d.specialisation sp
             JOIN FETCH d.user u
             LEFT JOIN FETCH s.room r
-            WHERE (:fromDate IS NULL OR s.sessionDate >= :fromDate)
-              AND (:toDate IS NULL OR s.sessionDate <= :toDate)
+            WHERE (CAST(:fromDate AS date) IS NULL OR s.sessionDate >= CAST(:fromDate AS date))
+              AND (CAST(:toDate AS date) IS NULL OR s.sessionDate <= CAST(:toDate AS date))
               AND s.status IN :statuses
             ORDER BY s.sessionDate ASC, s.startTime ASC, LOWER(d.firstName) ASC, LOWER(d.lastName) ASC, s.id ASC
             """,
         countQuery = """
             SELECT COUNT(s)
             FROM DoctorSession s
-            WHERE (:fromDate IS NULL OR s.sessionDate >= :fromDate)
-              AND (:toDate IS NULL OR s.sessionDate <= :toDate)
+            WHERE (CAST(:fromDate AS date) IS NULL OR s.sessionDate >= CAST(:fromDate AS date))
+              AND (CAST(:toDate AS date) IS NULL OR s.sessionDate <= CAST(:toDate AS date))
               AND s.status IN :statuses
             """
     )

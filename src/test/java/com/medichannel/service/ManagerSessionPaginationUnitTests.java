@@ -16,6 +16,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -27,6 +28,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.Query;
 
 import com.medichannel.config.ClinicSchedule;
 import com.medichannel.dto.common.PagedResponse;
@@ -187,6 +189,27 @@ public class ManagerSessionPaginationUnitTests {
         verify(doctorSessionRepository).findManagerSessionsPage(
                 eq(today), eq(today), eq(List.of(SessionStatus.values())), eq(PageRequest.of(0, 25))
         );
+    }
+
+    @Test
+    @DisplayName("Manager sessions query types optional date parameters for Postgres")
+    void managerSessionQueryTypesOptionalDateParameters() throws Exception {
+        Query query = DoctorSessionRepository.class
+                .getMethod(
+                        "findManagerSessionsPage",
+                        LocalDate.class,
+                        LocalDate.class,
+                        Collection.class,
+                        Pageable.class
+                )
+                .getAnnotation(Query.class);
+
+        assertThat(query).isNotNull();
+        assertThat(query.value())
+                .contains("CAST(:fromDate AS date)", "CAST(:toDate AS date)");
+        assertThat(query.countQuery())
+                .contains("CAST(:fromDate AS date)", "CAST(:toDate AS date)");
+        assertThat(query.value()).doesNotContain("(:fromDate IS NULL", "(:toDate IS NULL");
     }
 
     @Test
