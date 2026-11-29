@@ -159,6 +159,13 @@ public interface AppointmentRepository
                     AppointmentStatus status
             );
 
+    // Waiting patients who can be called next, in queue-number order.
+    List<Appointment>
+            findBySession_IdAndStatusInOrderByAppointmentNumberAsc(
+                    UUID sessionId,
+                    List<AppointmentStatus> statuses
+            );
+
     Optional<Appointment>
             findFirstBySession_IdAndStatusAndPaymentStatusOrderByAppointmentNumberAsc(
                     UUID sessionId,

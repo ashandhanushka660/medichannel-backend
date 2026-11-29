@@ -1349,8 +1349,9 @@ public class AppointmentService {
 
     /**
      * Complete the appointment in progress and immediately start the
-     * next checked-in patient who has paid. Numbers are never reused;
-     * only the queue pointer moves.
+     * next waiting patient who has paid. A checked-in patient is
+     * auto-marked as arrived before the consultation starts. Numbers
+     * are never reused; only the queue pointer moves.
      */
     @Transactional
     public CompleteAndAdvanceResponse completeAndAdvance(
@@ -1392,14 +1393,17 @@ public class AppointmentService {
                         || session.getStatus() == SessionStatus.IN_PROGRESS;
 
         if (sessionActive) {
-            Optional<Appointment> waiting = appointmentRepository
-                    .findFirstBySession_IdAndStatusOrderByAppointmentNumberAsc(
+            List<Appointment> waiting = appointmentRepository
+                    .findBySession_IdAndStatusInOrderByAppointmentNumberAsc(
                             session.getId(),
-                            AppointmentStatus.ARRIVED
+                            List.of(
+                                    AppointmentStatus.ARRIVED,
+                                    AppointmentStatus.CHECKED_IN
+                            )
                     );
 
-            if (waiting.isPresent()) {
-                Appointment candidate = waiting.get();
+            if (!waiting.isEmpty()) {
+                Appointment candidate = waiting.get(0);
 
                 if (candidate.getPaymentStatus() != PaymentStatus.PAID
                         || !"ACCEPTED".equals(
@@ -1407,10 +1411,22 @@ public class AppointmentService {
                         )) {
                     paymentRequired = true;
                 } else {
-                    candidate.startConsultation(clock.instant());
+                    // A paid, accepted patient who has only checked in is
+                    // recorded as arrived here, with the same audit and
+                    // notifications as the explicit doctor action.
+                    if (candidate.getStatus()
+                            == AppointmentStatus.CHECKED_IN) {
+                        markArrived(doctorUserId, candidate.getId());
+                        candidate = appointmentRepository
+                                .findById(candidate.getId())
+                                .orElse(candidate);
+                    }
+
+                    startConsultation(doctorUserId, candidate.getId());
 
                     Appointment started = appointmentRepository
-                            .saveAndFlush(candidate);
+                            .findById(candidate.getId())
+                            .orElse(candidate);
 
                     // The next patient's room flips from "waiting" to
                     // "in consultation" without a page reload.

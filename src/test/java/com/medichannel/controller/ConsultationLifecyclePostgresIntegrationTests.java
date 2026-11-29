@@ -7,6 +7,8 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
 
+import jakarta.persistence.EntityManager;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -91,6 +93,9 @@ class ConsultationLifecyclePostgresIntegrationTests {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private EntityManager entityManager;
 
     @Autowired
     private ChatService chatService;
@@ -288,6 +293,181 @@ class ConsultationLifecyclePostgresIntegrationTests {
                         NotificationType.APPOINTMENT_ARRIVED,
                         NotificationType.PAYMENT_RECEIVED
                 );
+    }
+
+    @Test
+    void completeAndAdvanceAutoArrivesPaidCheckedInPatient()
+            throws Exception {
+
+        TestFixture fixture = createFixture();
+
+        String currentId = bookAppointment(
+                fixture.sessionId(),
+                fixture.patientUserId()
+        );
+        String nextId = bookAppointment(
+                fixture.sessionId(),
+                fixture.secondPatientUserId()
+        );
+
+        acceptAppointment(currentId, fixture.doctorUserId());
+        acceptAppointment(nextId, fixture.doctorUserId());
+        recordPayment(currentId, fixture.patientUserId());
+        recordPayment(nextId, fixture.secondPatientUserId());
+        checkIn(currentId, fixture.patientUserId());
+        checkIn(nextId, fixture.secondPatientUserId());
+        markArrived(currentId, fixture.doctorUserId());
+        startConsultation(currentId, fixture.doctorUserId());
+
+        mockMvc.perform(
+                patch(DOCTOR_URL + "/" + currentId + "/complete-and-advance")
+                        .with(doctorJwt(fixture.doctorUserId()))
+        )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.completed.status")
+                        .value("COMPLETED"))
+                .andExpect(jsonPath("$.next.appointmentId").value(nextId))
+                .andExpect(jsonPath("$.next.status")
+                        .value("IN_CONSULTATION"))
+                .andExpect(jsonPath("$.next.arrivedAt").isNotEmpty())
+                .andExpect(jsonPath("$.paymentRequired").value(false))
+                .andExpect(jsonPath("$.queue.nowServing").value(2));
+
+        java.util.Map<String, Object> nextRow = jdbcTemplate.queryForMap(
+                """
+                SELECT status, arrived_at, consultation_started_at
+                FROM appointments
+                WHERE id = ?
+                """,
+                UUID.fromString(nextId)
+        );
+
+        assertThat(nextRow.get("status")).isEqualTo("IN_CONSULTATION");
+        assertThat(nextRow.get("arrived_at")).isNotNull();
+        assertThat(nextRow.get("consultation_started_at")).isNotNull();
+
+        assertThat(notificationRepository
+                .findByUser_IdOrderByCreatedAtDesc(fixture.secondPatientUserId()))
+                .extracting(Notification::getType)
+                .contains(
+                        NotificationType.APPOINTMENT_ARRIVED,
+                        NotificationType.CALLED,
+                        NotificationType.CONSULTATION_STARTED
+                );
+    }
+
+    @Test
+    void completeAndAdvanceDoesNotCallAnUnpaidPatient() throws Exception {
+
+        TestFixture fixture = createFixture();
+
+        String currentId = bookAppointment(
+                fixture.sessionId(),
+                fixture.patientUserId()
+        );
+        String nextId = bookAppointment(
+                fixture.sessionId(),
+                fixture.secondPatientUserId()
+        );
+
+        acceptAppointment(currentId, fixture.doctorUserId());
+        acceptAppointment(nextId, fixture.doctorUserId());
+        recordPayment(currentId, fixture.patientUserId());
+        recordPayment(nextId, fixture.secondPatientUserId());
+        checkIn(currentId, fixture.patientUserId());
+        checkIn(nextId, fixture.secondPatientUserId());
+        markArrived(currentId, fixture.doctorUserId());
+        startConsultation(currentId, fixture.doctorUserId());
+
+        // Simulate an outstanding bill after check-in. Payment is always
+        // re-checked at the moment the doctor advances the queue.
+        entityManager.flush();
+        jdbcTemplate.update(
+                "UPDATE appointments "
+                        + "SET payment_status = 'PENDING', payment_method = NULL "
+                        + "WHERE id = ?",
+                UUID.fromString(nextId)
+        );
+        // The direct SQL update bypasses the JPA persistence context, which
+        // still holds the row as PAID from the check-in call above.
+        entityManager.clear();
+
+        String responseBody = mockMvc.perform(
+                patch(DOCTOR_URL + "/" + currentId + "/complete-and-advance")
+                        .with(doctorJwt(fixture.doctorUserId()))
+        )
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        JsonNode result = objectMapper.readTree(responseBody);
+
+        assertThat(result.get("paymentRequired").asBoolean()).isTrue();
+        assertThat(result.get("next").isNull()).isTrue();
+
+        java.util.Map<String, Object> nextRow = jdbcTemplate.queryForMap(
+                """
+                SELECT status, arrived_at, consultation_started_at
+                FROM appointments
+                WHERE id = ?
+                """,
+                UUID.fromString(nextId)
+        );
+
+        assertThat(nextRow.get("status")).isEqualTo("CHECKED_IN");
+        assertThat(nextRow.get("arrived_at")).isNull();
+        assertThat(nextRow.get("consultation_started_at")).isNull();
+
+        assertThat(notificationRepository
+                .findByUser_IdOrderByCreatedAtDesc(fixture.secondPatientUserId()))
+                .extracting(Notification::getType)
+                .doesNotContain(
+                        NotificationType.CALLED,
+                        NotificationType.CONSULTATION_STARTED
+                );
+    }
+
+    @Test
+    void anotherDoctorCannotAdvanceTheConsultation() throws Exception {
+
+        TestFixture fixture = createFixture();
+
+        String currentId = bookAppointment(
+                fixture.sessionId(),
+                fixture.patientUserId()
+        );
+        String nextId = bookAppointment(
+                fixture.sessionId(),
+                fixture.secondPatientUserId()
+        );
+
+        acceptAppointment(currentId, fixture.doctorUserId());
+        acceptAppointment(nextId, fixture.doctorUserId());
+        recordPayment(currentId, fixture.patientUserId());
+        recordPayment(nextId, fixture.secondPatientUserId());
+        checkIn(currentId, fixture.patientUserId());
+        checkIn(nextId, fixture.secondPatientUserId());
+        markArrived(currentId, fixture.doctorUserId());
+        startConsultation(currentId, fixture.doctorUserId());
+
+        mockMvc.perform(
+                patch(DOCTOR_URL + "/" + currentId + "/complete-and-advance")
+                        .with(doctorJwt(fixture.secondDoctorUserId()))
+        ).andExpect(status().is4xxClientError());
+
+        java.util.Map<String, Object> currentRow = jdbcTemplate.queryForMap(
+                "SELECT status FROM appointments WHERE id = ?",
+                UUID.fromString(currentId)
+        );
+        java.util.Map<String, Object> nextRow = jdbcTemplate.queryForMap(
+                "SELECT status, arrived_at FROM appointments WHERE id = ?",
+                UUID.fromString(nextId)
+        );
+
+        assertThat(currentRow.get("status")).isEqualTo("IN_CONSULTATION");
+        assertThat(nextRow.get("status")).isEqualTo("CHECKED_IN");
+        assertThat(nextRow.get("arrived_at")).isNull();
     }
 
     @Test
