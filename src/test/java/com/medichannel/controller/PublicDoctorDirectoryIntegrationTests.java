@@ -4,6 +4,8 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -232,6 +234,59 @@ class PublicDoctorDirectoryIntegrationTests {
         assertThat(off.get("available").asBoolean()).isFalse();
         assertThat(off.get("sessionId").isNull()).isTrue();
         assertThat(off.get("defaultHours").asInt()).isEqualTo(8);
+    }
+
+    @Test
+    void directoryAdvertisesUpcomingConsultationModesForGuestFilter() throws Exception {
+        String unique = UUID.randomUUID().toString().replace("-", "");
+
+        Role doctorRole = roleRepository.findByName("DOCTOR").orElseThrow();
+        Specialisation specialisation = specialisationRepository.saveAndFlush(
+                new Specialisation(
+                        "Mode Test " + unique,
+                        "Temporary public directory mode test"
+                )
+        );
+        Doctor doctor = createDoctor(
+                doctorRole,
+                specialisation,
+                "Mode",
+                "Doctor",
+                "MODE-" + unique,
+                new BigDecimal("2500.00"),
+                unique
+        );
+
+        Room room = roomRepository.saveAndFlush(
+                new Room(
+                        "MODE-" + unique.substring(0, 10),
+                        "Mode Test Room",
+                        "Local Test Hospital",
+                        RoomType.CONSULTATION,
+                        4
+                )
+        );
+
+        LocalDate tomorrow = LocalDate
+                .now(ZoneId.of("Asia/Colombo"))
+                .plusDays(1);
+        saveOpenOnlineSession(doctor, tomorrow);
+        saveOpenSession(doctor, room, tomorrow.plusDays(1));
+
+        String body = mockMvc.perform(get("/api/v1/public/doctors"))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        JsonNode entry = findDoctor(objectMapper.readTree(body), doctor.getId());
+        assertThat(entry).isNotNull();
+        assertThat(entry.get("sessionId").isNull()).isTrue();
+        assertThat(entry.get("consultationType").isNull()).isTrue();
+
+        List<String> modes = new ArrayList<>();
+        entry.get("consultationTypes").forEach((mode) -> modes.add(mode.asText()));
+        assertThat(modes).containsExactlyInAnyOrder("ONLINE", "PHYSICAL");
     }
 
     @Test

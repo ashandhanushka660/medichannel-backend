@@ -6,6 +6,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -18,6 +19,7 @@ import com.medichannel.dto.queue.SessionQueueSummary;
 import com.medichannel.entity.Doctor;
 import com.medichannel.entity.DoctorSession;
 import com.medichannel.entity.Room;
+import com.medichannel.enums.ConsultationType;
 import com.medichannel.enums.SessionStatus;
 import com.medichannel.repository.DoctorRepository;
 import com.medichannel.repository.DoctorSessionRepository;
@@ -103,6 +105,7 @@ public class PublicDoctorDirectoryService {
 
         Map<UUID, DoctorSession> activeByDoctor = new HashMap<>();
         Map<UUID, DoctorSession> detailsByDoctor = new HashMap<>();
+        Map<UUID, List<ConsultationType>> modesByDoctor = new HashMap<>();
 
         for (Doctor doctor : doctors) {
             List<DoctorSession> doctorSessions =
@@ -110,6 +113,18 @@ public class PublicDoctorDirectoryService {
                             doctor.getId(),
                             List.of()
                     );
+
+            List<ConsultationType> consultationTypes = doctorSessions.stream()
+                    .filter((session) ->
+                            ACTIVE_PRIORITY.containsKey(session.getStatus())
+                    )
+                    .filter(ClinicSchedule::isBookableSession)
+                    .map(DoctorSession::getConsultationType)
+                    .filter(Objects::nonNull)
+                    .distinct()
+                    .sorted()
+                    .toList();
+            modesByDoctor.put(doctor.getId(), consultationTypes);
 
             DoctorSession activeSession = doctorSessions.stream()
                     .filter(session -> session.getSessionDate().equals(today))
@@ -156,6 +171,10 @@ public class PublicDoctorDirectoryService {
                     return toEntry(
                             doctor,
                             detailsByDoctor.get(doctor.getId()),
+                            modesByDoctor.getOrDefault(
+                                    doctor.getId(),
+                                    List.of()
+                            ),
                             activeSession,
                             activeSession == null
                                     ? null
@@ -168,6 +187,7 @@ public class PublicDoctorDirectoryService {
     private DoctorDirectoryEntry toEntry(
             Doctor doctor,
             DoctorSession sessionForDetails,
+            List<ConsultationType> consultationTypes,
             DoctorSession activeSession,
             SessionQueueSummary queue
     ) {
@@ -197,6 +217,7 @@ public class PublicDoctorDirectoryService {
                 activeSession == null ? null : activeSession.getStartTime(),
                 activeSession == null ? null : activeSession.getEndTime(),
                 activeSession == null ? null : activeSession.getConsultationType(),
+                consultationTypes,
                 activeSession == null ? null : activeSession.getStatus(),
                 queue == null ? null : queue.nowServing(),
                 queue == null ? null : queue.nextNumber(),

@@ -3,6 +3,7 @@ package com.medichannel.dto.directory;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.List;
 import java.util.UUID;
 
 import com.medichannel.enums.ConsultationType;
@@ -39,6 +40,7 @@ public record DoctorDirectoryEntry(
         LocalTime startTime,
         LocalTime endTime,
         ConsultationType consultationType,
+        List<ConsultationType> consultationTypes,
         SessionStatus sessionStatus,
 
         Integer nowServing,
