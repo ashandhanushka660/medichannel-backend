@@ -60,6 +60,11 @@ public class DoctorSessionService {
     // the parameter type, so omitted filters use safe inclusive sentinels.
     private static final LocalDate MANAGER_DATE_MIN = LocalDate.of(1900, 1, 1);
     private static final LocalDate MANAGER_DATE_MAX = LocalDate.of(9999, 12, 31);
+    private static final UUID NO_EXCLUDED_SESSION_ID = new UUID(0L, 0L);
+    private static final String DOCTOR_OVERLAP_MESSAGE =
+            "The doctor already has another session during this time.";
+    private static final String ROOM_OVERLAP_MESSAGE =
+            "The selected room is already assigned to another session during this time.";
 
     private final DoctorSessionRepository doctorSessionRepository;
     private final DoctorRepository doctorRepository;
@@ -146,6 +151,15 @@ public class DoctorSessionService {
                 request.consultationType()
         );
 
+        validateNoOverlap(
+                doctor.getId(),
+                room,
+                request.sessionDate(),
+                request.startTime(),
+                request.endTime(),
+                null
+        );
+
         DoctorSession session = new DoctorSession(
                 doctor,
                 room,
@@ -193,9 +207,7 @@ public class DoctorSessionService {
 
         } catch (DataIntegrityViolationException exception) {
             if (hasSqlState(exception, "23P01")) {
-                throw new ConflictException(
-                        "The doctor or room already has an overlapping session."
-                );
+                throw overlapConflictException(exception);
             }
 
             throw exception;
@@ -248,6 +260,15 @@ public class DoctorSessionService {
                 request.consultationType()
         );
 
+        validateNoOverlap(
+                doctor.getId(),
+                room,
+                request.sessionDate(),
+                request.startTime(),
+                request.endTime(),
+                sessionId
+        );
+
         session.updateSchedule(
                 doctor,
                 room,
@@ -269,9 +290,7 @@ public class DoctorSessionService {
             );
         } catch (DataIntegrityViolationException exception) {
             if (hasSqlState(exception, "23P01")) {
-                throw new ConflictException(
-                        "The doctor or room already has an overlapping session."
-                );
+                throw overlapConflictException(exception);
             }
 
             throw exception;
@@ -910,6 +929,63 @@ public class DoctorSessionService {
         }
 
         return room;
+    }
+
+    /**
+     * Rejects overlapping non-cancelled sessions for the same doctor
+     * regardless of consultation type, and independently rejects overlapping
+     * physical-room assignments.
+     */
+    private void validateNoOverlap(
+            UUID doctorId,
+            Room room,
+            LocalDate sessionDate,
+            LocalTime startTime,
+            LocalTime endTime,
+            UUID excludedSessionId
+    ) {
+        UUID excludedId = excludedSessionId != null
+                ? excludedSessionId
+                : NO_EXCLUDED_SESSION_ID;
+
+        if (doctorSessionRepository.existsOverlappingDoctorSession(
+                doctorId,
+                sessionDate,
+                startTime,
+                endTime,
+                SessionStatus.CANCELLED,
+                excludedId
+        )) {
+            throw new ConflictException(DOCTOR_OVERLAP_MESSAGE);
+        }
+
+        if (room != null && doctorSessionRepository.existsOverlappingRoomSession(
+                room.getId(),
+                sessionDate,
+                startTime,
+                endTime,
+                SessionStatus.CANCELLED,
+                excludedId
+        )) {
+            throw new ConflictException(ROOM_OVERLAP_MESSAGE);
+        }
+    }
+
+    private ConflictException overlapConflictException(
+            DataIntegrityViolationException exception
+    ) {
+        String message = exception.getMostSpecificCause() != null
+                ? exception.getMostSpecificCause().getMessage()
+                : exception.getMessage();
+        if (message != null && message.contains("Room is already assigned")) {
+            return new ConflictException(ROOM_OVERLAP_MESSAGE);
+        }
+        if (message != null && message.contains("Doctor already has")) {
+            return new ConflictException(DOCTOR_OVERLAP_MESSAGE);
+        }
+        return new ConflictException(
+                "The doctor or room already has an overlapping session."
+        );
     }
 
     private Map<UUID, Long> activeCountsBySessionId(

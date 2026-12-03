@@ -402,4 +402,42 @@ public interface DoctorSessionRepository
             @Param("statuses") Collection<SessionStatus> statuses,
             Pageable pageable
     );
+
+    @Query("""
+            SELECT COUNT(s) > 0
+            FROM DoctorSession s
+            WHERE s.doctor.id = :doctorId
+              AND s.sessionDate = :sessionDate
+              AND s.status <> :excludedStatus
+              AND s.id <> :excludedSessionId
+              AND s.startTime < :endTime
+              AND s.endTime > :startTime
+            """)
+    boolean existsOverlappingDoctorSession(
+            @Param("doctorId") UUID doctorId,
+            @Param("sessionDate") LocalDate sessionDate,
+            @Param("startTime") LocalTime startTime,
+            @Param("endTime") LocalTime endTime,
+            @Param("excludedStatus") SessionStatus excludedStatus,
+            @Param("excludedSessionId") UUID excludedSessionId
+    );
+
+    @Query("""
+            SELECT COUNT(s) > 0
+            FROM DoctorSession s
+            WHERE s.room.id = :roomId
+              AND s.sessionDate = :sessionDate
+              AND s.status <> :excludedStatus
+              AND s.id <> :excludedSessionId
+              AND s.startTime < :endTime
+              AND s.endTime > :startTime
+            """)
+    boolean existsOverlappingRoomSession(
+            @Param("roomId") UUID roomId,
+            @Param("sessionDate") LocalDate sessionDate,
+            @Param("startTime") LocalTime startTime,
+            @Param("endTime") LocalTime endTime,
+            @Param("excludedStatus") SessionStatus excludedStatus,
+            @Param("excludedSessionId") UUID excludedSessionId
+    );
 }
