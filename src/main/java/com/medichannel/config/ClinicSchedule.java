@@ -12,14 +12,14 @@ import com.medichannel.enums.ConsultationPeriod;
  * directory: only the two daily windows below are bookable.
  *
  * The 07:00-16:00 envelope remains as the hospital-day display value. The
- * 11:00-13:00 lunch break between the sessions is not itself bookable and
+ * 11:30-12:30 lunch break between the sessions is not itself bookable and
  * never issues appointment numbers.
  */
 public final class ClinicSchedule {
 
     public static final LocalTime MORNING_START = LocalTime.of(7, 0);
-    public static final LocalTime MORNING_END = LocalTime.of(11, 0);
-    public static final LocalTime EVENING_START = LocalTime.of(13, 0);
+    public static final LocalTime MORNING_END = LocalTime.of(11, 30);
+    public static final LocalTime EVENING_START = LocalTime.of(12, 30);
     public static final LocalTime EVENING_END = LocalTime.of(15, 0);
 
     // Hospital-day envelope shown in the public directory.
@@ -68,7 +68,7 @@ public final class ClinicSchedule {
     }
 
     public static String allowedWindowLabel() {
-        return "07:00–11:00 or 13:00–15:00";
+        return "07:00–11:30 or 12:30–15:00";
     }
 
     /**
@@ -105,7 +105,7 @@ public final class ClinicSchedule {
 
     /**
      * No appointment number is issued while the clinic is on its lunch break.
-     * The boundary is inclusive at 11:00 and exclusive at 13:00.
+     * The boundary is inclusive at 11:30 and exclusive at 12:30.
      */
     public static boolean isBreak(LocalTime now) {
         return now != null

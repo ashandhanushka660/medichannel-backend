@@ -221,7 +221,7 @@ public class AppointmentService {
                 || requestedPeriod != sessionPeriod) {
             throw new IllegalArgumentException(
                     "The selected period does not match this session. "
-                            + "Morning is 07:00–11:00; Evening is 13:00–15:00."
+                            + "Morning is 07:00–11:30; Evening is 12:30–15:00."
             );
         }
     }
@@ -1711,7 +1711,7 @@ public class AppointmentService {
         if (ClinicSchedule.isBreak(nowTime)) {
             throw new ConflictException(
                     "Appointment numbers are not issued during the "
-                            + "11:00–13:00 break. Please book outside the break."
+                            + "11:30–12:30 break. Please book outside the break."
             );
         }
 

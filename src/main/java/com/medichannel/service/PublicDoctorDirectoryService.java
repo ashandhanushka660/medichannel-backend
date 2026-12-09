@@ -26,7 +26,7 @@ import com.medichannel.repository.DoctorSessionRepository;
  * Public roster shown on the guest dashboard before a patient signs in.
  *
  * Every doctor is advertised with the hospital-day envelope of 07:00-16:00.
- * Only sessions in the published 07:00–11:00 or 13:00–15:00 windows with
+ * Only sessions in the published 07:00–11:30 or 12:30–15:00 windows with
  * five-minute slots are used for room, consultation mode and live queue
  * details, so the guest dashboard and patient booking dashboard agree.
  */
