@@ -46,7 +46,8 @@ import com.medichannel.service.SpecialisationService;
 /**
  * Brings the production roster into line with the assignment brief: 40
  * visiting doctors in 15 specialisations and more than 120 channelling
- * sessions every week.
+ * sessions every week. Each scheduled doctor day includes both clinic
+ * periods unless the manager explicitly chooses a half-day.
  *
  * This runner is deliberately separate from DemoDataSeeder. It does not
  * create patients, notices or historical appointments, and it never cancels
@@ -62,12 +63,6 @@ public class BriefRosterSeeder implements ApplicationRunner {
     private static final String EMAIL_DOMAIN = "medichannel.demo";
     private static final int TARGET_DOCTORS = 40;
     private static final int FIRST_NEW_DOCTOR_INDEX = 17;
-    private static final int BASE_SESSIONS_PER_DOCTOR_PER_WEEK = 3;
-    private static final int DOCTORS_WITH_FOUR_SESSIONS = 12;
-    private static final int TARGET_SESSIONS_PER_WEEK =
-            TARGET_DOCTORS * BASE_SESSIONS_PER_DOCTOR_PER_WEEK
-                    + DOCTORS_WITH_FOUR_SESSIONS;
-
     private static final String[] SPECIALISATIONS = {
             "Cardiology",
             "Neurology",
@@ -505,29 +500,21 @@ public class BriefRosterSeeder implements ApplicationRunner {
     }
 
     /**
-     * The same 132-session weekly pattern used by the production roster
-     * migration: three spread-out days per doctor, an alternating first
-     * window, and one opposite-window session for the first twelve doctors.
+     * Three spread-out days per doctor, with both published periods on each
+     * day. A manager can still create an explicit half-day schedule.
      */
     private List<PlannedSession> weeklyPlan(int doctorIndex) {
-        List<PlannedSession> plan = new ArrayList<>(4);
+        List<PlannedSession> plan = new ArrayList<>(6);
         int firstDay = doctorIndex % 7;
         int[] days = {
                 firstDay,
                 (firstDay + 2) % 7,
                 (firstDay + 4) % 7
         };
-        boolean firstWindowIsMorning = doctorIndex % 2 == 0;
 
-        for (int index = 0; index < days.length; index += 1) {
-            boolean morning = index % 2 == 0
-                    ? firstWindowIsMorning
-                    : !firstWindowIsMorning;
-            plan.add(plannedSession(days[index], morning));
-        }
-
-        if (doctorIndex < DOCTORS_WITH_FOUR_SESSIONS) {
-            plan.add(plannedSession(firstDay, !firstWindowIsMorning));
+        for (int day : days) {
+            plan.add(plannedSession(day, true));
+            plan.add(plannedSession(day, false));
         }
 
         return plan;

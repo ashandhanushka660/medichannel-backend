@@ -102,7 +102,7 @@ class BriefRosterSeederIntegrationTests {
                 Date.valueOf(LocalDate.of(2026, 11, 30)),
                 Date.valueOf(LocalDate.of(2026, 12, 6))
         );
-        assertThat(nextWeek).isEqualTo(132L);
+        assertThat(nextWeek).isEqualTo(240L);
 
         // Only the sessions this runner created are asserted here. Legacy
         // test sessions may use older windows and are deliberately untouched.

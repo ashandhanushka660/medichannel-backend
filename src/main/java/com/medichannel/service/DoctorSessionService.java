@@ -6,6 +6,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
@@ -25,6 +26,7 @@ import com.medichannel.dto.common.PagedResponse;
 import com.medichannel.dto.queue.SessionQueueSummary;
 import com.medichannel.dto.session.DoctorSessionRequest;
 import com.medichannel.dto.session.DoctorSessionResponse;
+import com.medichannel.dto.session.DoctorDayScheduleRequest;
 import com.medichannel.dto.session.ManagerSessionResponse;
 import com.medichannel.entity.Appointment;
 import com.medichannel.entity.Doctor;
@@ -33,6 +35,7 @@ import com.medichannel.entity.Room;
 import com.medichannel.enums.AppointmentStatus;
 import com.medichannel.enums.ConsultationType;
 import com.medichannel.enums.NotificationType;
+import com.medichannel.enums.SessionCoverage;
 import com.medichannel.enums.SessionStatus;
 import com.medichannel.exception.ConflictException;
 import com.medichannel.exception.ForbiddenOperationException;
@@ -194,6 +197,110 @@ public class DoctorSessionService {
 
             throw exception;
         }
+    }
+
+    @Transactional
+    public List<DoctorSessionResponse> createDaySchedule(
+            DoctorDayScheduleRequest request
+    ) {
+        if (request == null
+                || request.doctorId() == null
+                || request.sessionDate() == null
+                || request.coverage() == null
+                || request.consultationType() == null
+                || request.feeLkr() == null) {
+            throw new IllegalArgumentException(
+                    "Required daily schedule information is missing."
+            );
+        }
+
+        List<SessionWindow> windows = switch (request.coverage()) {
+            case FULL_DAY -> List.of(
+                    new SessionWindow(
+                            ClinicSchedule.MORNING_START,
+                            ClinicSchedule.MORNING_END
+                    ),
+                    new SessionWindow(
+                            ClinicSchedule.EVENING_START,
+                            ClinicSchedule.EVENING_END
+                    )
+            );
+            case MORNING_ONLY -> List.of(
+                    new SessionWindow(
+                            ClinicSchedule.MORNING_START,
+                            ClinicSchedule.MORNING_END
+                    )
+            );
+            case AFTERNOON_ONLY -> List.of(
+                    new SessionWindow(
+                            ClinicSchedule.EVENING_START,
+                            ClinicSchedule.EVENING_END
+                    )
+            );
+        };
+
+        List<DoctorSession> existingSessions =
+                doctorSessionRepository.findByDoctor_IdAndSessionDate(
+                        request.doctorId(),
+                        request.sessionDate()
+                );
+
+        if (request.coverage() != SessionCoverage.FULL_DAY) {
+            SessionWindow unselectedWindow =
+                    request.coverage() == SessionCoverage.MORNING_ONLY
+                            ? new SessionWindow(
+                                    ClinicSchedule.EVENING_START,
+                                    ClinicSchedule.EVENING_END
+                            )
+                            : new SessionWindow(
+                                    ClinicSchedule.MORNING_START,
+                                    ClinicSchedule.MORNING_END
+                            );
+            boolean otherPeriodIsScheduled = existingSessions.stream()
+                    .anyMatch(session ->
+                            session.getStatus() != SessionStatus.CANCELLED
+                                    && session.getStatus() != SessionStatus.COMPLETED
+                                    && unselectedWindow.matches(session)
+                    );
+            if (otherPeriodIsScheduled) {
+                throw new ConflictException(
+                        "A session already exists in the other clinic period. "
+                                + "Cancel it before setting this doctor to a half-day."
+                );
+            }
+        }
+
+        List<DoctorSessionResponse> savedSessions = new ArrayList<>();
+        for (SessionWindow window : windows) {
+            boolean alreadyScheduled = existingSessions.stream()
+                    .anyMatch(session ->
+                            session.getStatus() != SessionStatus.CANCELLED
+                                    && session.getStatus() != SessionStatus.COMPLETED
+                                    && window.matches(session)
+                    );
+            if (alreadyScheduled) {
+                continue;
+            }
+
+            savedSessions.add(createSession(new DoctorSessionRequest(
+                    request.doctorId(),
+                    request.roomId(),
+                    request.sessionDate(),
+                    window.startTime(),
+                    window.endTime(),
+                    request.consultationType(),
+                    request.maxAppointments(),
+                    request.minutesPerPatient(),
+                    request.feeLkr()
+            )));
+        }
+
+        if (savedSessions.isEmpty()) {
+            throw new ConflictException(
+                    "The selected clinic period is already scheduled."
+            );
+        }
+        return List.copyOf(savedSessions);
     }
 
     // Update an existing scheduled or open session.
@@ -990,6 +1097,16 @@ public class DoctorSessionService {
                 session.getCreatedAt(),
                 session.getUpdatedAt()
         );
+    }
+
+    private record SessionWindow(
+            LocalTime startTime,
+            LocalTime endTime
+    ) {
+        private boolean matches(DoctorSession session) {
+            return startTime.equals(session.getStartTime())
+                    && endTime.equals(session.getEndTime());
+        }
     }
 
     // Identify PostgreSQL's session-overlap error without masking other errors.

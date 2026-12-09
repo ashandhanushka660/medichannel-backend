@@ -1,9 +1,10 @@
 # Brief-aligned weekly roster seeding
 
 The assignment brief states that Lanka Care Hospital **runs more than 120
-channelling sessions a week**. With 40 doctors, the production roster is
-planned at **132 sessions in a full week**: 28 doctors have three sessions
-and 12 doctors have four. The `sessionsThisWeek` field in
+channelling sessions a week**. With 40 doctors, the roster can publish up to
+**240 sessions in a full week**: each doctor works three spread-out days with
+both the morning and afternoon slots. Managers can schedule either half-day
+when a doctor is not working both periods. The `sessionsThisWeek` field in
 `/api/v1/reports/overview` is a real database aggregate over the current
 Asia/Colombo Monday–Sunday week; it is never hardcoded.
 
@@ -52,13 +53,13 @@ WHERE session_date BETWEEN
 ```
 
 Expected after seeding: **15 specialisations**, **40 eligible doctors**, and
-**132 non-cancelled sessions in a full published week**. The current week can
+**240 non-cancelled sessions in a full published week**. The current week can
 legitimately be lower when past slots are skipped or higher while an old
 roster is being retired; the Flyway V28 migration records the production
 rightsizing.
 
 The dashboard count itself is still the real current-week aggregate. It is
-never replaced by a hardcoded 120, 121, 132, or any other figure.
+never replaced by a hardcoded target or any other figure.
 
 The production result must be recorded in a separate evidence file with the
 deployment timestamp; do not edit historical audit or test reports.

@@ -14,6 +14,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
 import com.medichannel.dto.common.PagedResponse;
+import com.medichannel.dto.session.DoctorDayScheduleRequest;
 import com.medichannel.dto.session.DoctorSessionRequest;
 import com.medichannel.dto.session.DoctorSessionResponse;
 import com.medichannel.dto.session.ManagerSessionResponse;
@@ -112,6 +113,14 @@ public class DoctorSessionController {
     ) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(doctorSessionService.createSession(request));
+    }
+
+    @PostMapping("/day")
+    public ResponseEntity<List<DoctorSessionResponse>> createDaySchedule(
+            @Valid @RequestBody DoctorDayScheduleRequest request
+    ) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(doctorSessionService.createDaySchedule(request));
     }
 
     // Authenticated users can view session details.

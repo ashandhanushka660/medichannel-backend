@@ -384,6 +384,7 @@ public class SecurityConfig {
                         // Doctor session creation: Admin or Manager only.
                         .requestMatchers(
                                 HttpMethod.POST,
+                                "/api/v1/sessions/day",
                                 "/api/v1/sessions"
                         ).hasAnyRole("ADMIN", "MANAGER")
                         .requestMatchers(

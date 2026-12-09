@@ -198,15 +198,8 @@ public class DemoDataSeeder implements ApplicationRunner {
     };
 
     private static final int TARGET_AVAILABLE_DOCTORS = 40;
-    // 40 doctors x 3 sessions = 120, plus one extra opposite-window session
-    // for the first 12 doctors = 132 sessions in a full published week. This
-    // keeps the roster inside the brief's 120-140 range without overloading
-    // the 40-doctor hospital.
-    private static final int BASE_SESSIONS_PER_DOCTOR_PER_WEEK = 3;
-    private static final int DOCTORS_WITH_FOUR_SESSIONS = 12;
     private static final int TARGET_SESSIONS_PER_WEEK =
-            TARGET_AVAILABLE_DOCTORS * BASE_SESSIONS_PER_DOCTOR_PER_WEEK
-                    + DOCTORS_WITH_FOUR_SESSIONS;
+            TARGET_AVAILABLE_DOCTORS * 3 * 2;
     // The public dashboard offers sessions up to six months ahead, week by
     // week, so the demo roster is published for the same horizon.
     private static final int PUBLISHED_WEEKS = 26;
@@ -811,11 +804,9 @@ public class DemoDataSeeder implements ApplicationRunner {
     }
 
     /**
-     * Forty available doctors receive 132 published sessions in a full week:
-     * every doctor has three sessions spread across different days, and the
-     * first twelve also receive the opposite window on their first day.
-     * Every session remains inside 07:00–12:30 or 13:30–15:00, with 30 places
-     * and five-minute slots, so a doctor never exceeds 60 places in one day.
+     * Forty available doctors receive six published sessions in a full week:
+     * both daily clinic periods on each of three spread-out days. Each slot
+     * has 30 places, so a doctor never exceeds 60 places on a full-day shift.
      */
     private void seedSessions(List<Doctor> doctors, List<Room> rooms) {
         LocalDate firstDate = LocalDate.now(clock);
@@ -902,30 +893,20 @@ public class DemoDataSeeder implements ApplicationRunner {
     }
 
     /**
-     * A deterministic three-day rotation keeps doctors spread across the week.
-     * Alternating the first window balances morning and evening availability.
-     * The extra fourth session is only for the first twelve doctors and uses
-     * the opposite window on their first day, keeping that day at 60 places.
+     * A deterministic three-day rotation keeps doctors spread across the
+     * week. Both published periods are offered on every scheduled doctor day.
      */
     private List<PlannedSession> weeklyPlan(int doctorIndex) {
-        List<PlannedSession> plan = new ArrayList<>(4);
+        List<PlannedSession> plan = new ArrayList<>(6);
         int firstDay = doctorIndex % 7;
         int[] days = {
                 firstDay,
                 (firstDay + 2) % 7,
                 (firstDay + 4) % 7
         };
-        boolean firstWindowIsMorning = doctorIndex % 2 == 0;
-
-        for (int index = 0; index < days.length; index += 1) {
-            boolean morning = index % 2 == 0
-                    ? firstWindowIsMorning
-                    : !firstWindowIsMorning;
-            plan.add(plannedSession(days[index], morning));
-        }
-
-        if (doctorIndex < DOCTORS_WITH_FOUR_SESSIONS) {
-            plan.add(plannedSession(firstDay, !firstWindowIsMorning));
+        for (int day : days) {
+            plan.add(plannedSession(day, true));
+            plan.add(plannedSession(day, false));
         }
 
         return plan;
