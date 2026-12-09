@@ -2,6 +2,7 @@ package com.medichannel.controller;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.UUID;
@@ -179,6 +180,53 @@ class AppointmentApiPostgresIntegrationTests {
         );
 
         assertThat(appointmentCount).isEqualTo(1);
+    }
+
+    @Test
+    void customerCannotCancelWithinThreeHoursOfSession() throws Exception {
+        TestFixture fixture = createFixture();
+        String bookingResponseBody = mockMvc.perform(
+                post(APPOINTMENTS_URL)
+                        .with(customerJwt(fixture.patientUserId()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(bookingJson(
+                                fixture.sessionId(),
+                                "Cancellation cutoff test"
+                        ))
+        )
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        String id = objectMapper.readTree(bookingResponseBody)
+                .get("appointmentId")
+                .asText();
+
+        LocalDateTime soon = LocalDateTime.now(
+                ZoneId.of("Asia/Colombo")
+        ).plusHours(2).withSecond(0).withNano(0);
+        LocalDateTime sessionEnd = soon.plusHours(1);
+        LocalTime endTime = sessionEnd.toLocalDate().equals(soon.toLocalDate())
+                ? sessionEnd.toLocalTime()
+                : LocalTime.of(23, 59);
+
+        jdbcTemplate.update(
+                """
+                UPDATE doctor_sessions
+                SET session_date = ?, start_time = ?, end_time = ?
+                WHERE id = ?
+                """,
+                soon.toLocalDate(),
+                soon.toLocalTime(),
+                endTime,
+                fixture.sessionId()
+        );
+
+        mockMvc.perform(
+                patch(APPOINTMENTS_URL + "/" + id + "/cancel")
+                        .with(customerJwt(fixture.patientUserId()))
+        )
+                .andExpect(status().isConflict());
     }
 
     @Test

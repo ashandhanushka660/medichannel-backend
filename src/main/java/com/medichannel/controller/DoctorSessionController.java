@@ -9,13 +9,16 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
+import com.medichannel.dto.session.DoctorSessionPageResponse;
 import com.medichannel.dto.session.DoctorSessionRequest;
 import com.medichannel.dto.session.DoctorSessionResponse;
 import com.medichannel.dto.session.SessionDelayRequest;
 import com.medichannel.enums.ConsultationType;
+import com.medichannel.enums.SessionStatus;
 import com.medichannel.service.DoctorSessionService;
 
 @RestController
@@ -28,6 +31,29 @@ public class DoctorSessionController {
             DoctorSessionService doctorSessionService
     ) {
         this.doctorSessionService = doctorSessionService;
+    }
+
+    @GetMapping("/manage")
+    public ResponseEntity<DoctorSessionPageResponse> getManagedSessions(
+            @RequestParam
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+            LocalDate from,
+            @RequestParam
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+            LocalDate to,
+            @RequestParam(required = false) SessionStatus status,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size
+    ) {
+        return ResponseEntity.ok(
+                doctorSessionService.getManagedSessions(
+                        from,
+                        to,
+                        status,
+                        page,
+                        size
+                )
+        );
     }
 
     // Public discovery of future open sessions with remaining capacity.

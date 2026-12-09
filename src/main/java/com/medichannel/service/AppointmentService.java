@@ -306,9 +306,7 @@ public class AppointmentService {
         return toResponse(appointment);
     }
 
-    // PATCH: Cancel any appointment belonging to the signed-in patient.
-    // Demo rule: patients may cancel their own appointment at any time,
-    // including paid and completed bookings. A reason is required.
+    // PATCH: Patients may cancel unpaid bookings before the three-hour cutoff.
     @Transactional
     public AppointmentResponse cancelMyAppointment(
             UUID userId,
@@ -323,9 +321,28 @@ public class AppointmentService {
                         "Appointment was not found."
                 ));
 
-        if (appointment.getStatus() == AppointmentStatus.CANCELLED) {
+        if (appointment.getStatus() != AppointmentStatus.BOOKED) {
             throw new ConflictException(
-                    "Appointment is already cancelled."
+                    "Only booked appointments can be cancelled by the patient."
+            );
+        }
+        if (appointment.getPaymentStatus() != PaymentStatus.PENDING) {
+            throw new ConflictException(
+                    "Paid appointments cannot be cancelled by the patient."
+            );
+        }
+
+        DoctorSession session = appointment.getSession();
+        LocalDateTime cancellationDeadline = LocalDateTime.of(
+                session.getSessionDate(),
+                session.getStartTime()
+        ).minusHours(3);
+        LocalDateTime now = LocalDateTime.now(
+                clock.withZone(TimeConfiguration.APPLICATION_ZONE)
+        );
+        if (!now.isBefore(cancellationDeadline)) {
+            throw new ConflictException(
+                    "Patient cancellation closes three hours before the session."
             );
         }
 
@@ -397,46 +414,6 @@ public class AppointmentService {
         }
 
         return cancelMyAppointment(userId, appointmentId, reason);
-    }
-
-    // PATCH: Patient check-in for their own booked appointment.
-    @Transactional
-    public AppointmentResponse checkIn(
-            UUID userId,
-            UUID appointmentId
-    ) {
-        getEligiblePatient(userId);
-
-        Appointment appointment = appointmentRepository
-                .findByIdAndPatient_User_Id(appointmentId, userId)
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Appointment was not found."
-                ));
-
-        if (appointment.getStatus() != AppointmentStatus.BOOKED) {
-            throw new ConflictException(
-                    "Only booked appointments can be checked in."
-            );
-        }
-
-        appointment.markArrived(clock.instant());
-        Appointment saved = appointmentRepository.saveAndFlush(
-                appointment
-        );
-
-        notificationService.create(
-                saved.getSession().getDoctor().getUser().getId(),
-                NotificationType.APPOINTMENT_ARRIVED,
-                "Patient checked in",
-                "The patient for appointment #"
-                        + saved.getAppointmentNumber()
-                        + " has checked in.",
-                saved.getId()
-        );
-
-        publishQueue(saved);
-
-        return toResponse(saved);
     }
 
     // =========================================================
@@ -550,47 +527,9 @@ public class AppointmentService {
         return toDoctorResponse(saved);
     }
 
-    @Transactional
-    public DoctorAppointmentResponse markArrived(
-            UUID doctorUserId,
-            UUID appointmentId
-    ) {
-        Appointment appointment = findDoctorAppointment(
-                doctorUserId,
-                appointmentId
-        );
-
-        if (appointment.getStatus() != AppointmentStatus.BOOKED) {
-            throw new ConflictException(
-                    "Only booked appointments can be marked as arrived."
-            );
-        }
-
-        appointment.markArrived(clock.instant());
-
-        Appointment saved = appointmentRepository.saveAndFlush(
-                appointment
-        );
-
-        notificationService.create(
-                saved.getPatient().getUser().getId(),
-                NotificationType.APPOINTMENT_ARRIVED,
-                "You are checked in",
-                "Your arrival for appointment #"
-                        + saved.getAppointmentNumber()
-                        + " has been recorded.",
-                saved.getId()
-        );
-
-        publishQueue(saved);
-
-        return toDoctorResponse(saved);
-    }
-
     /**
-     * Reception staff (manager or administrator) marks a booked
-     * appointment as arrived. Unlike the doctor variant this does not
-     * require the caller to own the session.
+     * Reception staff (manager or administrator) marks a booked physical
+     * appointment as arrived without requiring ownership of its session.
      */
     @Transactional
     public AdminAppointmentResponse markArrivedByStaff(UUID appointmentId) {
@@ -602,6 +541,12 @@ public class AppointmentService {
         if (appointment.getStatus() != AppointmentStatus.BOOKED) {
             throw new ConflictException(
                     "Only booked appointments can be marked as arrived."
+            );
+        }
+        if (appointment.getSession().getConsultationType()
+                != ConsultationType.PHYSICAL) {
+            throw new ConflictException(
+                    "Only physical appointments can be marked as arrived at reception."
             );
         }
 
@@ -638,8 +583,11 @@ public class AppointmentService {
 
         ensureSessionAcceptsConsultation(appointment);
 
-        if (appointment.getStatus() != AppointmentStatus.BOOKED
-                && appointment.getStatus() != AppointmentStatus.ARRIVED) {
+        boolean canStart = appointment.getSession().getConsultationType()
+                == ConsultationType.PHYSICAL
+                ? appointment.getStatus() == AppointmentStatus.ARRIVED
+                : appointment.getStatus() == AppointmentStatus.BOOKED;
+        if (!canStart) {
             throw new ConflictException(
                     "The consultation cannot be started from its current status."
             );

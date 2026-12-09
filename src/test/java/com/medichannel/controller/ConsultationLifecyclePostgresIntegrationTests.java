@@ -131,10 +131,31 @@ class ConsultationLifecyclePostgresIntegrationTests {
                 fixture.patientUserId()
         );
 
-        // 1. The patient checks in.
+        // Only reception can record arrival for a physical appointment.
         mockMvc.perform(
                 patch(APPOINTMENTS_URL + "/" + appointmentId + "/check-in")
                         .with(customerJwt(fixture.patientUserId()))
+        )
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(
+                patch(DOCTOR_URL + "/" + appointmentId + "/arrive")
+                        .with(doctorJwt(fixture.doctorUserId()))
+        )
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(
+                patch(DOCTOR_URL + "/" + appointmentId + "/start")
+                        .with(doctorJwt(fixture.doctorUserId()))
+        )
+                .andExpect(status().isConflict());
+
+        mockMvc.perform(
+                patch(
+                        "/api/v1/admin/appointments/"
+                                + appointmentId + "/arrive"
+                )
+                        .with(adminJwt(fixture.adminUserId()))
         )
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ARRIVED"))
@@ -203,7 +224,7 @@ class ConsultationLifecyclePostgresIntegrationTests {
         // Invalid repeated transitions are rejected as conflicts, not
         // as server errors.
         for (String action : java.util.List.of(
-                "arrive", "start", "complete", "no-show"
+                "start", "complete", "no-show"
         )) {
             mockMvc.perform(
                     patch(DOCTOR_URL + "/" + appointmentId + "/" + action)
@@ -273,6 +294,12 @@ class ConsultationLifecyclePostgresIntegrationTests {
                         .content("""
                                 {"method": "CASH"}
                                 """)
+        )
+                .andExpect(status().isConflict());
+
+        mockMvc.perform(
+                patch(APPOINTMENTS_URL + "/" + paidAppointmentId + "/cancel")
+                        .with(customerJwt(fixture.patientUserId()))
         )
                 .andExpect(status().isConflict());
 
@@ -726,11 +753,14 @@ class ConsultationLifecyclePostgresIntegrationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.unreadCount").value(0));
 
-        // A doctor action produces another unread notification for the
+        // Reception arrival produces another unread notification for the
         // patient, which can then be cleared in bulk.
         mockMvc.perform(
-                patch(DOCTOR_URL + "/" + appointmentId + "/arrive")
-                        .with(doctorJwt(fixture.doctorUserId()))
+                patch(
+                        "/api/v1/admin/appointments/"
+                                + appointmentId + "/arrive"
+                )
+                        .with(adminJwt(fixture.adminUserId()))
         )
                 .andExpect(status().isOk());
 

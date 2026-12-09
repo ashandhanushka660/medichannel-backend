@@ -7,6 +7,7 @@ import org.hibernate.annotations.Generated;
 import org.hibernate.generator.EventType;
 
 import com.medichannel.enums.AppointmentStatus;
+import com.medichannel.enums.ConsultationType;
 import com.medichannel.enums.PaymentMethod;
 import com.medichannel.enums.PaymentStatus;
 
@@ -188,17 +189,20 @@ public class Appointment {
         this.cancelledAt = cancellationTime;
     }
 
-    /**
-     * Patient-initiated cancellation for the demo workflow. Patients may
-     * cancel any of their own appointments, regardless of payment status or
-     * how close the session is, and must supply a reason.
-     */
+    /** Patient cancellation is limited to unpaid, booked appointments. */
     public void cancelForPatient(
         Instant cancellationTime,
         String encryptedCancellationReason
     ) {
-        if (status == AppointmentStatus.CANCELLED) {
-            throw new IllegalStateException("Appointment is already cancelled.");
+        if (status != AppointmentStatus.BOOKED) {
+            throw new IllegalStateException(
+                "Only booked appointments can be cancelled by the patient."
+            );
+        }
+        if (paymentStatus != PaymentStatus.PENDING) {
+            throw new IllegalStateException(
+                "Paid appointments cannot be cancelled by the patient."
+            );
         }
         if (cancellationTime == null) {
             throw new IllegalArgumentException("Cancellation time is required.");
@@ -294,6 +298,11 @@ public class Appointment {
                 "Only booked appointments can be marked as arrived."
             );
         }
+        if (session.getConsultationType() != ConsultationType.PHYSICAL) {
+            throw new IllegalStateException(
+                "Only physical appointments can be marked as arrived."
+            );
+        }
 
         if (arrivalTime == null) {
             throw new IllegalArgumentException(
@@ -306,8 +315,11 @@ public class Appointment {
     }
 
     public void startConsultation(Instant startTime) {
-        if (status != AppointmentStatus.BOOKED
-                && status != AppointmentStatus.ARRIVED) {
+        boolean canStart = session.getConsultationType()
+                == ConsultationType.PHYSICAL
+                ? status == AppointmentStatus.ARRIVED
+                : status == AppointmentStatus.BOOKED;
+        if (!canStart) {
             throw new IllegalStateException(
                 "Appointment cannot enter consultation from its current status."
             );
@@ -317,11 +329,6 @@ public class Appointment {
             throw new IllegalArgumentException(
                 "Consultation start time is required."
             );
-        }
-
-        if (status == AppointmentStatus.BOOKED) {
-            // The doctor may start without a separate check-in step.
-            this.arrivedAt = startTime;
         }
 
         this.consultationStartedAt = startTime;

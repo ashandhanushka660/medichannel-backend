@@ -12,9 +12,13 @@ import java.util.Locale;
 import java.util.UUID;
 
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.medichannel.dto.session.DoctorSessionPageResponse;
 import com.medichannel.dto.session.DoctorSessionRequest;
 import com.medichannel.dto.session.DoctorSessionResponse;
 import com.medichannel.entity.Appointment;
@@ -403,6 +407,42 @@ public class DoctorSessionService {
                         );
 
         return sessions.stream().map(this::toResponse).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public DoctorSessionPageResponse getManagedSessions(
+            LocalDate fromDate,
+            LocalDate toDate,
+            SessionStatus status,
+            int page,
+            int size
+    ) {
+        if (fromDate == null || toDate == null || fromDate.isAfter(toDate)) {
+            throw new IllegalArgumentException(
+                    "A valid session date range is required."
+            );
+        }
+        if (page < 0 || size < 1 || size > 100) {
+            throw new IllegalArgumentException(
+                    "Session page must be non-negative and page size must be between 1 and 100."
+            );
+        }
+
+        Pageable pageable = PageRequest.of(page, size);
+        Page<DoctorSession> result =
+                doctorSessionRepository.findSessionsForManagement(
+                        fromDate,
+                        toDate,
+                        status,
+                        pageable
+                );
+        return new DoctorSessionPageResponse(
+                result.getContent().stream().map(this::toResponse).toList(),
+                result.getNumber(),
+                result.getTotalPages(),
+                result.isFirst(),
+                result.isLast()
+        );
     }
 
     // Public discovery of future sessions that still have capacity.
