@@ -79,6 +79,7 @@ class WorkflowNotificationUnitTests {
     private SessionQueueService sessionQueueService;
     private AuditLogService auditLogService;
     private AppointmentAccessPolicy accessPolicy;
+    private RefundService refundService;
 
     private NotificationService notificationService;
     private AppointmentService appointmentService;
@@ -109,6 +110,19 @@ class WorkflowNotificationUnitTests {
         messagingTemplate = mock(SimpMessagingTemplate.class);
         sessionQueueService = mock(SessionQueueService.class);
         auditLogService = mock(AuditLogService.class);
+        refundService = mock(RefundService.class);
+        when(refundService.netPaid(any())).thenReturn(BigDecimal.ZERO);
+        when(refundService.amountDue(any())).thenAnswer(invocation ->
+                ((Appointment) invocation.getArgument(0)).getSession().getFeeLkr()
+        );
+        when(refundService.financialSummary(any())).thenReturn(
+                new RefundService.FinancialSummary(
+                        BigDecimal.ZERO,
+                        BigDecimal.ZERO,
+                        BigDecimal.ZERO,
+                        null
+                )
+        );
         accessPolicy = new AppointmentAccessPolicy();
 
         notificationService = new NotificationService(
@@ -132,6 +146,7 @@ class WorkflowNotificationUnitTests {
                 accessPolicy,
                 sessionQueueService,
                 auditLogService,
+                refundService,
                 FIXED_CLOCK
         );
 
@@ -143,6 +158,7 @@ class WorkflowNotificationUnitTests {
                 notificationService,
                 sessionQueueService,
                 auditLogService,
+                refundService,
                 FIXED_CLOCK
         );
 
@@ -185,7 +201,7 @@ class WorkflowNotificationUnitTests {
         when(session.getDoctor()).thenReturn(doctor);
         when(session.getSessionDate()).thenReturn(LocalDate.of(2026, 11, 29));
         when(session.getStartTime()).thenReturn(LocalTime.of(7, 0));
-        when(session.getEndTime()).thenReturn(LocalTime.of(11, 0));
+        when(session.getEndTime()).thenReturn(LocalTime.of(12, 30));
         when(session.getMinutesPerPatient()).thenReturn(5);
         when(session.getMaxAppointments()).thenReturn(20);
         when(session.getConsultationType()).thenReturn(ConsultationType.ONLINE);

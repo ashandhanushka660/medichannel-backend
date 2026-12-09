@@ -1,5 +1,6 @@
 package com.medichannel.entity;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -64,6 +65,13 @@ public class Appointment {
     )
     private DoctorSession session;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(
+        name = "follow_up_for_id",
+        foreignKey = @ForeignKey(name = "fk_appointments_follow_up_for")
+    )
+    private Appointment followUpFor;
+
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(
         name = "patient_id",
@@ -79,7 +87,7 @@ public class Appointment {
      * Hibernate retrieves the generated value after insertion.
      * Never assign this field from application code.
      */
-    @Generated(event = EventType.INSERT)
+    @Generated(event = {EventType.INSERT, EventType.UPDATE})
     @Column(
         name = "appointment_number",
         nullable = false,
@@ -219,9 +227,9 @@ public class Appointment {
     }
 
     /**
-     * Patient-initiated cancellation. Only an unpaid booking may be
-     * cancelled by the patient; the service additionally enforces the
-     * three-hour cut-off using the application clock.
+     * Patient cancellation is allowed for paid and unpaid bookings. The
+     * service enforces the three-hour cut-off and queues any captured amount
+     * for manual refund processing.
      */
     public void cancelForPatient(
         Instant cancellationTime,
@@ -233,11 +241,6 @@ public class Appointment {
         if (status != AppointmentStatus.BOOKED) {
             throw new IllegalStateException(
                     "Only booked appointments can be cancelled."
-            );
-        }
-        if (paymentStatus != PaymentStatus.PENDING) {
-            throw new IllegalStateException(
-                    "Paid appointments cannot be cancelled by patients."
             );
         }
         if (cancellationTime == null) {
@@ -511,6 +514,33 @@ public class Appointment {
         status = AppointmentStatus.COMPLETED;
     }
 
+    public void rescheduleTo(DoctorSession newSession, BigDecimal netPaid) {
+        if (status != AppointmentStatus.BOOKED) {
+            throw new IllegalStateException(
+                    "Only booked appointments can be rescheduled."
+            );
+        }
+        if (newSession == null || netPaid == null
+                || netPaid.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException(
+                    "A destination session and valid paid amount are required."
+            );
+        }
+        this.session = newSession;
+        this.paymentStatus = netPaid.compareTo(newSession.getFeeLkr()) >= 0
+                ? PaymentStatus.PAID
+                : PaymentStatus.PENDING;
+    }
+
+    public void linkFollowUpTo(Appointment previousAppointment) {
+        if (previousAppointment == null || previousAppointment == this) {
+            throw new IllegalArgumentException(
+                    "A different previous appointment is required."
+            );
+        }
+        this.followUpFor = previousAppointment;
+    }
+
     public void markNoShow() {
         if (status != AppointmentStatus.BOOKED
                 && status != AppointmentStatus.CHECKED_IN) {
@@ -585,6 +615,10 @@ public class Appointment {
 
     public DoctorSession getSession() {
         return session;
+    }
+
+    public Appointment getFollowUpFor() {
+        return followUpFor;
     }
 
     public Patient getPatient() {

@@ -68,12 +68,23 @@ class PatientAppointmentPaginationUnitTests {
     private UserRepository userRepository;
     private PatientRepository patientRepository;
     private AppointmentService appointmentService;
+    private RefundService refundService;
 
     @BeforeEach
     void setUp() {
         appointmentRepository = mock(AppointmentRepository.class);
         userRepository = mock(UserRepository.class);
         patientRepository = mock(PatientRepository.class);
+        refundService = mock(RefundService.class);
+        when(refundService.netPaid(any())).thenReturn(BigDecimal.ZERO);
+        when(refundService.financialSummary(any())).thenReturn(
+                new RefundService.FinancialSummary(
+                        BigDecimal.ZERO,
+                        BigDecimal.ZERO,
+                        BigDecimal.ZERO,
+                        null
+                )
+        );
 
         appointmentService = new AppointmentService(
                 appointmentRepository,
@@ -88,6 +99,7 @@ class PatientAppointmentPaginationUnitTests {
                 mock(AppointmentAccessPolicy.class),
                 mock(SessionQueueService.class),
                 mock(AuditLogService.class),
+                refundService,
                 Clock.fixed(Instant.parse("2026-11-27T10:00:00Z"), ZoneOffset.UTC)
         );
     }

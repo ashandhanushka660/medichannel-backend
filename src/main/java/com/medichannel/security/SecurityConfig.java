@@ -167,6 +167,10 @@ public class SecurityConfig {
                         ).hasAnyRole("CUSTOMER", "MANAGER", "ADMIN")
                         .requestMatchers(
                                 HttpMethod.PATCH,
+                                "/api/v1/appointments/*/reschedule"
+                        ).hasRole("CUSTOMER")
+                        .requestMatchers(
+                                HttpMethod.PATCH,
                                 "/api/v1/appointments/*/delay"
                         ).hasAnyRole("MANAGER", "ADMIN", "DOCTOR")
                         .requestMatchers(
@@ -258,6 +262,14 @@ public class SecurityConfig {
                         .requestMatchers(
                                 HttpMethod.POST,
                                 "/api/v1/admin/appointments/walk-in"
+                        ).hasAnyRole("ADMIN", "MANAGER")
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/admin/refunds"
+                        ).hasAnyRole("ADMIN", "MANAGER")
+                        .requestMatchers(
+                                HttpMethod.PATCH,
+                                "/api/v1/admin/refunds/*/complete"
                         ).hasAnyRole("ADMIN", "MANAGER")
 
                         // Doctor consultation portal.

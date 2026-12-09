@@ -11,6 +11,7 @@ import com.medichannel.enums.AppointmentStatus;
 import com.medichannel.enums.ConsultationType;
 import com.medichannel.enums.PaymentMethod;
 import com.medichannel.enums.PaymentStatus;
+import com.medichannel.enums.RefundRequestStatus;
 
 public record AppointmentResponse(
 
@@ -46,7 +47,12 @@ public record AppointmentResponse(
         Instant cancelledAt,
         String acceptanceStatus,
         Instant doctorAcceptedAt,
-        String cancellationReason
+        String cancellationReason,
+        BigDecimal amountPaidLkr,
+        BigDecimal amountDueLkr,
+        BigDecimal refundAmountLkr,
+        RefundRequestStatus refundStatus,
+        UUID followUpForAppointmentId
 
 ) {
 }

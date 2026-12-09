@@ -25,6 +25,17 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
             PaymentTransactionStatus status
     );
 
+    @Query("""
+            SELECT COALESCE(SUM(p.amount), 0)
+            FROM Payment p
+            WHERE p.appointment.id = :appointmentId
+              AND p.status = :status
+            """)
+    BigDecimal sumCompletedAmountByAppointmentId(
+            @Param("appointmentId") UUID appointmentId,
+            @Param("status") PaymentTransactionStatus status
+    );
+
     List<Payment> findAllByAppointment_Patient_User_IdOrderByCreatedAtDesc(
             UUID userId
     );
@@ -61,15 +72,25 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
             """)
     long countActiveByStatus(@Param("status") PaymentTransactionStatus status);
 
-    @Query("""
-            SELECT COALESCE(SUM(p.amount), 0)
-            FROM Payment p
-            WHERE p.status = :status
-              AND p.appointment.status NOT IN
-                  (com.medichannel.enums.AppointmentStatus.CANCELLED,
-                   com.medichannel.enums.AppointmentStatus.NO_SHOW)
-            """)
+    @Query(value = """
+            SELECT COALESCE(SUM(amount_paid - amount_refunded), 0)
+            FROM (
+                SELECT a.id,
+                       COALESCE(SUM(p.amount), 0) AS amount_paid,
+                       COALESCE((
+                           SELECT SUM(r.amount)
+                           FROM refund_requests r
+                           WHERE r.appointment_id = a.id
+                             AND r.status = 'COMPLETED'
+                       ), 0) AS amount_refunded
+                FROM payments p
+                JOIN appointments a ON a.id = p.appointment_id
+                WHERE p.status = :status
+                  AND a.status NOT IN ('CANCELLED', 'NO_SHOW')
+                GROUP BY a.id
+            ) payment_totals
+            """, nativeQuery = true)
     BigDecimal sumActiveAmountByStatus(
-            @Param("status") PaymentTransactionStatus status
+            @Param("status") String status
     );
 }

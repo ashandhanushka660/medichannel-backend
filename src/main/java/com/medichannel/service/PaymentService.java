@@ -1,5 +1,6 @@
 package com.medichannel.service;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.util.List;
 import java.util.UUID;
@@ -46,6 +47,7 @@ public class PaymentService {
     private final NotificationService notificationService;
     private final SessionQueueService sessionQueueService;
     private final AuditLogService auditLogService;
+    private final RefundService refundService;
     private final Clock clock;
 
     public PaymentService(
@@ -56,6 +58,7 @@ public class PaymentService {
             NotificationService notificationService,
             SessionQueueService sessionQueueService,
             AuditLogService auditLogService,
+            RefundService refundService,
             Clock clock
     ) {
         this.paymentRepository = paymentRepository;
@@ -65,6 +68,7 @@ public class PaymentService {
         this.notificationService = notificationService;
         this.sessionQueueService = sessionQueueService;
         this.auditLogService = auditLogService;
+        this.refundService = refundService;
         this.clock = clock;
     }
 
@@ -117,11 +121,9 @@ public class PaymentService {
             );
         }
 
+        BigDecimal amountDue = refundService.amountDue(appointment);
         if (appointment.getPaymentStatus() == PaymentStatus.PAID
-                || paymentRepository.existsByAppointment_IdAndStatus(
-                        appointmentId,
-                        PaymentTransactionStatus.COMPLETED
-                )) {
+                || amountDue.compareTo(BigDecimal.ZERO) <= 0) {
             throw new ConflictException(
                     "This appointment has already been paid."
             );
@@ -134,7 +136,7 @@ public class PaymentService {
 
         Payment payment = new Payment(
                 appointment,
-                appointment.getSession().getFeeLkr(),
+                amountDue,
                 request.method(),
                 PAYMENT_PREFIX + UUID.randomUUID(),
                 actor,

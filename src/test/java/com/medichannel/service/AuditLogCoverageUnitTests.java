@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -318,7 +319,7 @@ class AuditLogCoverageUnitTests {
         Room room = new Room("101", "Room 101", "Floor 1", RoomType.CONSULTATION, 30);
         DoctorSession session = new DoctorSession(
                 doctor, room, LocalDate.of(2099, 5, 10),
-                LocalTime.of(7, 0), LocalTime.of(11, 0), ConsultationType.PHYSICAL, 30
+                LocalTime.of(7, 0), LocalTime.of(12, 30), ConsultationType.PHYSICAL, 30
         );
         session.updateSchedulingDetails(5, java.math.BigDecimal.TEN);
         session.open();
@@ -351,12 +352,22 @@ class AuditLogCoverageUnitTests {
         ));
 
         Clock fixedClock = Clock.fixed(Instant.parse("2099-05-01T08:00:00Z"), ZoneId.of("Asia/Colombo"));
+        RefundService refundService = mock(RefundService.class);
+        when(refundService.netPaid(any())).thenReturn(BigDecimal.ZERO);
+        when(refundService.financialSummary(any())).thenReturn(
+                new RefundService.FinancialSummary(
+                        BigDecimal.ZERO,
+                        BigDecimal.ZERO,
+                        BigDecimal.ZERO,
+                        null
+                )
+        );
         AppointmentService appointmentService = new AppointmentService(
                 appointmentRepository, sessionRepository, patientRepository,
                 userRepository, mock(NotificationRepository.class), dataProtection,
                 mock(RoleRepository.class), mock(PasswordEncoder.class),
                 mock(NotificationService.class), mock(AppointmentAccessPolicy.class),
-                queueService, auditLogService, fixedClock
+                queueService, auditLogService, refundService, fixedClock
         );
 
         String secretSymptom = "Severe chest pain and palpitations";
@@ -428,7 +439,7 @@ class AuditLogCoverageUnitTests {
 
         DoctorSession created = new DoctorSession(
                 doctor, room, LocalDate.of(2099, 5, 10),
-                LocalTime.of(7, 0), LocalTime.of(11, 0), ConsultationType.PHYSICAL, 30
+                LocalTime.of(7, 0), LocalTime.of(12, 30), ConsultationType.PHYSICAL, 30
         );
         created.open();
         UUID sessionId = UUID.randomUUID();
@@ -437,7 +448,7 @@ class AuditLogCoverageUnitTests {
 
         service.createSession(new DoctorSessionRequest(
                 doctorId, roomId, LocalDate.of(2099, 5, 10),
-                LocalTime.of(7, 0), LocalTime.of(11, 0), ConsultationType.PHYSICAL, 30, 5, java.math.BigDecimal.TEN
+                LocalTime.of(7, 0), LocalTime.of(12, 30), ConsultationType.PHYSICAL, 30, 5, java.math.BigDecimal.TEN
         ));
         service.cancelSession(sessionId, UUID.randomUUID(), "MANAGER", "Doctor unavailable");
 

@@ -573,7 +573,7 @@ public class AdminService {
                         PaymentTransactionStatus.COMPLETED
                 ),
                 paymentRepository.sumActiveAmountByStatus(
-                        PaymentTransactionStatus.COMPLETED
+                        PaymentTransactionStatus.COMPLETED.name()
                 )
         );
     }

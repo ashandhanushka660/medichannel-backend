@@ -1,5 +1,6 @@
 package com.medichannel.service;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -25,6 +26,7 @@ import com.medichannel.dto.appointment.AppointmentResponse;
 import com.medichannel.dto.appointment.WalkInBookingRequest;
 import com.medichannel.dto.common.PagedResponse;
 import com.medichannel.dto.doctor.DoctorAppointmentResponse;
+import com.medichannel.dto.doctor.DoctorFollowUpResponse;
 import com.medichannel.dto.queue.CompleteAndAdvanceResponse;
 import com.medichannel.dto.queue.SessionQueueResponse;
 import com.medichannel.dto.queue.SessionQueueSummary;
@@ -84,6 +86,7 @@ public class AppointmentService {
     private final AppointmentAccessPolicy accessPolicy;
     private final SessionQueueService sessionQueueService;
     private final AuditLogService auditLogService;
+    private final RefundService refundService;
     private final Clock clock;
 
     private static final String THREE_NUMBERS_AWAY_TITLE =
@@ -102,6 +105,7 @@ public class AppointmentService {
             AppointmentAccessPolicy accessPolicy,
             SessionQueueService sessionQueueService,
             AuditLogService auditLogService,
+            RefundService refundService,
             Clock clock
     ) {
         this.appointmentRepository = appointmentRepository;
@@ -116,6 +120,7 @@ public class AppointmentService {
         this.accessPolicy = accessPolicy;
         this.sessionQueueService = sessionQueueService;
         this.auditLogService = auditLogService;
+        this.refundService = refundService;
         this.clock = clock;
     }
 
@@ -455,7 +460,7 @@ public class AppointmentService {
         );
     }
 
-    // PATCH: Cancel an unpaid booking belonging to the signed-in patient.
+    // PATCH: Cancel a booking belonging to the signed-in patient.
     @Transactional
     public AppointmentResponse cancelMyAppointment(
             UUID userId,
@@ -479,13 +484,6 @@ public class AppointmentService {
         if (appointment.getStatus() != AppointmentStatus.BOOKED) {
             throw new ConflictException(
                     "Only booked appointments can be cancelled by patients."
-            );
-        }
-
-        if (appointment.getPaymentStatus() != PaymentStatus.PENDING) {
-            throw new ConflictException(
-                    "Paid appointments cannot be cancelled by patients. "
-                    + "Please contact the hospital staff."
             );
         }
 
@@ -524,6 +522,11 @@ public class AppointmentService {
         Appointment saved = appointmentRepository.saveAndFlush(
                 appointment
         );
+        refundService.requestRefund(
+                saved,
+                refundService.netPaid(saved.getId()),
+                "Patient cancelled appointment"
+        );
 
         notifyAppointmentCancelled(saved);
 
@@ -539,6 +542,104 @@ public class AppointmentService {
         );
 
         return toResponse(saved);
+    }
+
+    @Transactional
+    public AppointmentResponse rescheduleMyAppointment(
+            UUID userId,
+            UUID appointmentId,
+            UUID destinationSessionId
+    ) {
+        getEligiblePatient(userId);
+        Appointment appointment = appointmentRepository
+                .findByIdAndPatient_User_Id(appointmentId, userId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Appointment was not found."
+                ));
+        if (appointment.getStatus() != AppointmentStatus.BOOKED) {
+            throw new ConflictException(
+                    "Only booked appointments can be rescheduled online."
+            );
+        }
+        if (refundService.hasPendingRefund(appointmentId)) {
+            throw new ConflictException(
+                    "A refund is being processed for this appointment. "
+                            + "Contact hospital staff before rescheduling it."
+            );
+        }
+
+        DoctorSession previousSession = appointment.getSession();
+        LocalDateTime previousStart = LocalDateTime.of(
+                previousSession.getSessionDate(),
+                previousSession.getStartTime()
+        );
+        LocalDateTime now = LocalDateTime.now(
+                clock.withZone(TimeConfiguration.APPLICATION_ZONE)
+        );
+        if (!now.isBefore(previousStart.minusHours(3))) {
+            throw new ConflictException(
+                    "Appointments can only be rescheduled at least three hours "
+                            + "before the session starts."
+            );
+        }
+
+        DoctorSession destination = findBookableSession(
+                destinationSessionId,
+                true
+        );
+        LocalDateTime destinationStart = LocalDateTime.of(
+                destination.getSessionDate(),
+                destination.getStartTime()
+        );
+        if (!destinationStart.isAfter(previousStart)) {
+            throw new ConflictException(
+                    "Choose a later session for the rescheduled appointment."
+            );
+        }
+        if (!destination.getDoctor().getId().equals(previousSession.getDoctor().getId())
+                || destination.getConsultationType()
+                        != previousSession.getConsultationType()) {
+            throw new ConflictException(
+                    "Choose an open session for the same doctor and consultation type."
+            );
+        }
+        if (destination.getId().equals(previousSession.getId())) {
+            throw new ConflictException(
+                    "Choose a different session to reschedule this appointment."
+            );
+        }
+
+        BigDecimal netPaid = refundService.netPaid(appointmentId);
+        appointment.rescheduleTo(destination, netPaid);
+        try {
+            Appointment saved = appointmentRepository.saveAndFlush(appointment);
+            BigDecimal overpayment = netPaid.subtract(destination.getFeeLkr());
+            if (overpayment.compareTo(BigDecimal.ZERO) > 0) {
+                refundService.requestRefund(
+                        saved,
+                        overpayment,
+                        "Reschedule fee adjustment"
+                );
+            }
+            publishQueue(previousSession);
+            publishQueue(saved);
+            auditLogService.log(
+                    userId,
+                    "CUSTOMER",
+                    "APPOINTMENT_RESCHEDULED",
+                    "Appointment " + saved.getId() + " moved from session "
+                            + previousSession.getId() + " to session "
+                            + destination.getId(),
+                    null,
+                    saved.getId()
+            );
+            return toResponse(saved);
+        } catch (DataIntegrityViolationException exception) {
+            throw new ConflictException(
+                    "The destination session is no longer available. "
+                            + "Refresh and choose another session."
+            );
+        }
     }
 
     @Transactional
@@ -580,6 +681,11 @@ public class AppointmentService {
             String encryptedReason = dataProtectionService.encrypt(trimmedReason);
             appointment.cancelByStaff(clock.instant(), encryptedReason);
             Appointment saved = appointmentRepository.saveAndFlush(appointment);
+            refundService.requestRefund(
+                    saved,
+                    refundService.netPaid(saved.getId()),
+                    "Appointment cancelled by hospital staff"
+            );
 
             notifyAppointmentCancelled(saved);
 
@@ -1446,6 +1552,97 @@ public class AppointmentService {
         );
     }
 
+    @Transactional
+    public DoctorFollowUpResponse completeWithFollowUp(
+            UUID doctorUserId,
+            UUID appointmentId,
+            UUID destinationSessionId
+    ) {
+        Appointment appointment = findDoctorAppointment(
+                doctorUserId,
+                appointmentId
+        );
+        if (appointment.getStatus() != AppointmentStatus.IN_CONSULTATION) {
+            throw new ConflictException(
+                    "Only an active consultation can be completed with a follow-up."
+            );
+        }
+
+        DoctorSession currentSession = appointment.getSession();
+        DoctorSession destination = findBookableSession(
+                destinationSessionId,
+                true
+        );
+        LocalDateTime destinationStart = LocalDateTime.of(
+                destination.getSessionDate(),
+                destination.getStartTime()
+        );
+        if (!destinationStart.isAfter(LocalDateTime.now(
+                clock.withZone(TimeConfiguration.APPLICATION_ZONE)
+        ))) {
+            throw new ConflictException(
+                    "Choose a future session for the follow-up."
+            );
+        }
+        if (!destination.getDoctor().getId().equals(currentSession.getDoctor().getId())
+                || destination.getConsultationType()
+                        != currentSession.getConsultationType()) {
+            throw new ConflictException(
+                    "Choose an open session for the same doctor and consultation type."
+            );
+        }
+        if (appointmentRepository.existsBySession_IdAndPatient_IdAndStatusIn(
+                destination.getId(),
+                appointment.getPatient().getId(),
+                ACTIVE_STATUSES
+        )) {
+            throw new ConflictException(
+                    "This patient already has an active appointment in the follow-up session."
+            );
+        }
+
+        Appointment followUp = new Appointment(
+                destination,
+                appointment.getPatient(),
+                appointment.getReasonEncrypted()
+        );
+        followUp.linkFollowUpTo(appointment);
+        followUp.acceptByDoctor(clock.instant());
+        Appointment savedFollowUp;
+        try {
+            savedFollowUp = appointmentRepository.saveAndFlush(followUp);
+        } catch (DataIntegrityViolationException exception) {
+            throw new ConflictException(
+                    "The follow-up session is no longer available. "
+                            + "Refresh and choose another session."
+            );
+        }
+
+        notifyAppointmentBooked(savedFollowUp);
+        publishQueue(savedFollowUp);
+        auditLogService.log(
+                doctorUserId,
+                "DOCTOR",
+                "APPOINTMENT_FOLLOW_UP_CREATED",
+                "Follow-up appointment " + savedFollowUp.getId()
+                        + " created from appointment " + appointmentId,
+                null,
+                appointmentId
+        );
+
+        CompleteAndAdvanceResponse advancement = completeAndAdvance(
+                doctorUserId,
+                appointmentId
+        );
+        return new DoctorFollowUpResponse(
+                advancement.completed(),
+                toResponse(savedFollowUp),
+                advancement.next(),
+                advancement.paymentRequired(),
+                advancement.queue()
+        );
+    }
+
     private SessionQueueResponse buildQueueResponse(DoctorSession session) {
         List<DoctorAppointmentResponse> appointments = appointmentRepository
                 .findBySession_IdAndDoctorHiddenAtIsNullOrderByAppointmentNumberAsc(session.getId())
@@ -1469,18 +1666,19 @@ public class AppointmentService {
     }
 
     private void publishQueue(Appointment appointment) {
-        SessionQueueSummary summary = sessionQueueService.buildSummary(
-                appointment.getSession()
-        );
-
-        sessionQueueService.broadcast(summary);
+        publishQueue(appointment.getSession());
         sessionQueueService.broadcastAppointmentStatus(
                 appointment.getId(),
                 appointment.getStatus(),
                 clock.instant()
         );
+    }
 
-        notifyThreeNumbersAway(appointment.getSession(), summary.nowServing());
+    private void publishQueue(DoctorSession session) {
+        SessionQueueSummary summary = sessionQueueService.buildSummary(session);
+
+        sessionQueueService.broadcast(summary);
+        notifyThreeNumbersAway(session, summary.nowServing());
     }
 
     /**
@@ -1769,6 +1967,8 @@ public class AppointmentService {
     private AppointmentResponse toResponse(Appointment appointment) {
 
         DoctorSession session = appointment.getSession();
+        RefundService.FinancialSummary financial =
+                refundService.financialSummary(appointment);
         LocalDateTime estimatedStart = estimatedConsultationTime(appointment);
         int slotMinutes = session.getMinutesPerPatient();
 
@@ -1804,7 +2004,14 @@ public class AppointmentService {
                 appointment.getDoctorAcceptedAt(),
                 decryptCancellationReason(
                         appointment.getCancellationReasonEncrypted()
-                )
+                ),
+                financial.amountPaid(),
+                financial.amountDue(),
+                financial.refundAmount(),
+                financial.refundStatus(),
+                appointment.getFollowUpFor() == null
+                        ? null
+                        : appointment.getFollowUpFor().getId()
         );
     }
 

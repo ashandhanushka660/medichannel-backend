@@ -13,6 +13,8 @@ import org.springframework.web.bind.annotation.*;
 import com.medichannel.dto.appointment.CancelAppointmentRequest;
 import com.medichannel.dto.common.PagedResponse;
 import com.medichannel.dto.doctor.DoctorAppointmentResponse;
+import com.medichannel.dto.doctor.DoctorFollowUpRequest;
+import com.medichannel.dto.doctor.DoctorFollowUpResponse;
 import com.medichannel.dto.doctor.DoctorResponse;
 import com.medichannel.dto.queue.CompleteAndAdvanceResponse;
 import com.medichannel.dto.queue.SessionQueueResponse;
@@ -238,6 +240,21 @@ public class DoctorPortalController {
                 appointmentService.completeAndAdvance(
                         userId(jwt),
                         appointmentId
+                )
+        );
+    }
+
+    @PatchMapping("/appointments/{appointmentId}/follow-up")
+    public ResponseEntity<DoctorFollowUpResponse> completeWithFollowUp(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID appointmentId,
+            @jakarta.validation.Valid @RequestBody DoctorFollowUpRequest request
+    ) {
+        return ResponseEntity.ok(
+                appointmentService.completeWithFollowUp(
+                        userId(jwt),
+                        appointmentId,
+                        request.sessionId()
                 )
         );
     }

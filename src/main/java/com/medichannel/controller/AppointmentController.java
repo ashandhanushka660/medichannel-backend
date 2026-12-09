@@ -16,6 +16,7 @@ import com.medichannel.dto.appointment.AppointmentBookingRequest;
 import com.medichannel.dto.appointment.AppointmentDelayRequest;
 import com.medichannel.dto.appointment.AppointmentResponse;
 import com.medichannel.dto.appointment.CancelAppointmentRequest;
+import com.medichannel.dto.appointment.RescheduleAppointmentRequest;
 import com.medichannel.dto.common.PagedResponse;
 import com.medichannel.service.AppointmentService;
 
@@ -112,6 +113,21 @@ public class AppointmentController {
                         role,
                         appointmentId,
                         reason
+                )
+        );
+    }
+
+    @PatchMapping("/{appointmentId}/reschedule")
+    public ResponseEntity<AppointmentResponse> rescheduleAppointment(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID appointmentId,
+            @Valid @RequestBody RescheduleAppointmentRequest request
+    ) {
+        return ResponseEntity.ok(
+                appointmentService.rescheduleMyAppointment(
+                        UUID.fromString(jwt.getSubject()),
+                        appointmentId,
+                        request.sessionId()
                 )
         );
     }
