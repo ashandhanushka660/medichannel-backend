@@ -814,7 +814,7 @@ public class DemoDataSeeder implements ApplicationRunner {
      * Forty available doctors receive 132 published sessions in a full week:
      * every doctor has three sessions spread across different days, and the
      * first twelve also receive the opposite window on their first day.
-     * Every session remains inside 07:00–11:30 or 12:30–15:00, with 30 places
+     * Every session remains inside 07:00–12:30 or 13:30–15:00, with 30 places
      * and five-minute slots, so a doctor never exceeds 60 places in one day.
      */
     private void seedSessions(List<Doctor> doctors, List<Room> rooms) {

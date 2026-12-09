@@ -354,7 +354,7 @@ class PatientBookingCongruenceIntegrationTests {
                 .doesNotContain(afternoon.getId().toString());
 
         JsonNode afternoonResults = objectMapper.readTree(
-                mockMvc.perform(get("/api/v1/sessions").param("period", "13:00"))
+                mockMvc.perform(get("/api/v1/sessions").param("period", "13:30"))
                         .andExpect(status().isOk())
                         .andReturn()
                         .getResponse()
@@ -365,7 +365,7 @@ class PatientBookingCongruenceIntegrationTests {
                 .doesNotContain(morning.getId().toString());
 
         JsonNode lunchGapResults = objectMapper.readTree(
-                mockMvc.perform(get("/api/v1/sessions").param("period", "11:00"))
+                mockMvc.perform(get("/api/v1/sessions").param("period", "12:30"))
                         .andExpect(status().isOk())
                         .andReturn()
                         .getResponse()

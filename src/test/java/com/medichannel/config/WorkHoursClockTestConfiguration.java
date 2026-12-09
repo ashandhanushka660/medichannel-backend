@@ -14,7 +14,7 @@ import org.springframework.context.annotation.Primary;
  * Deterministic clock for integration tests that allocate appointment
  * numbers.
  *
- * The 11:00–13:00 break guard and the booking cutoffs read the Asia/Colombo
+ * The 12:30–13:30 break guard and the booking cutoffs read the Asia/Colombo
  * wall clock. Starting at 09:00 keeps those tests independent of the time of
  * day the suite happens to run, while still exercising the real
  * published-window and deadline rules.

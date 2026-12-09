@@ -42,7 +42,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * The 11:00-13:00 break is a no-number period. Neither patient self-booking
+ * The 12:30-13:30 break is a no-number period. Neither patient self-booking
  * nor reception walk-in booking may allocate an appointment number then.
  */
 @SpringBootTest(properties = {
@@ -65,9 +65,9 @@ class BreakBookingIntegrationTests {
         @Bean
         @Primary
         Clock fixedTestClock() {
-            // 11:15 Asia/Colombo, inside the published break.
+            // 12:45 Asia/Colombo, inside the published break.
             return Clock.fixed(
-                    Instant.parse("2026-11-25T05:45:00Z"),
+                    Instant.parse("2026-11-25T07:15:00Z"),
                     ZoneId.of("Asia/Colombo")
             );
         }
@@ -160,12 +160,12 @@ class BreakBookingIntegrationTests {
         assertThatThrownBy(() ->
                 appointmentService.book(patientUser.getId(), patientRequest)
         ).isInstanceOf(ConflictException.class)
-                .hasMessageContaining("11:00–13:00 break");
+                .hasMessageContaining("12:30–13:30 break");
 
         assertThatThrownBy(() ->
                 appointmentService.bookWalkIn(manager.getId(), walkInRequest)
         ).isInstanceOf(ConflictException.class)
-                .hasMessageContaining("11:00–13:00 break");
+                .hasMessageContaining("12:30–13:30 break");
 
         Long appointmentCount = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM appointments WHERE session_id = ?",

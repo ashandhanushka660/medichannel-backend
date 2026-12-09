@@ -30,8 +30,8 @@ anything.
 
 The application pins the JVM default timezone to UTC (`Procfile` and
 `MedichannelApplication`) while all business dates use the Asia/Colombo `Clock`
-bean. This keeps `LocalTime` session columns exactly at `07:00–11:00` and
-`13:00–15:00` regardless of the host timezone.
+bean. This keeps `LocalTime` session columns exactly at `07:00–12:30` and
+`13:30–15:00` regardless of the host timezone.
 
 ## Verification queries
 
