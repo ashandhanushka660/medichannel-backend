@@ -32,6 +32,12 @@ public interface DoctorSessionRepository
             LocalDate sessionDate
     );
 
+    @Query(
+        value = "SELECT pg_advisory_xact_lock(hashtextextended(:lockKey, 0))",
+        nativeQuery = true
+    )
+    Object acquirePatientQueueLock(@Param("lockKey") String lockKey);
+
     List<DoctorSession> findByDoctor_Id(UUID doctorId);
 
     List<DoctorSession> findByRoom_IdAndSessionDate(UUID roomId, LocalDate date);

@@ -33,6 +33,7 @@ import com.medichannel.entity.Doctor;
 import com.medichannel.entity.DoctorSession;
 import com.medichannel.entity.Room;
 import com.medichannel.enums.AppointmentStatus;
+import com.medichannel.enums.ConsultationPeriod;
 import com.medichannel.enums.ConsultationType;
 import com.medichannel.enums.NotificationType;
 import com.medichannel.enums.SessionStatus;
@@ -136,42 +137,31 @@ public class DoctorSessionService {
     @Transactional(readOnly = true)
     public List<AvailableDoctorResponse> getAvailableDoctors(
             LocalDate sessionDate,
-            LocalTime startTime,
+            ConsultationPeriod period,
             ConsultationType consultationType,
             UUID specialisationId
     ) {
-        LocalDateTime startAt = validatePatientSelectedSlot(
+        validatePatientBookingWindow(
                 sessionDate,
-                startTime,
-                consultationType
+                period
         );
-        LocalDateTime endAt = startAt.plusMinutes(
-                ClinicSchedule.PATIENT_SELECTED_SLOT_MINUTES
-        );
-        LocalTime endTime = endAt.toLocalTime();
+        LocalTime startTime = ClinicSchedule.periodStartTime(period);
+        LocalTime endTime = ClinicSchedule.periodEndTime(period);
+        LocalDateTime startAt = LocalDateTime.of(sessionDate, startTime);
+        LocalDateTime endAt = LocalDateTime.of(sessionDate, endTime);
 
         return doctorRepository.findPublicDirectory().stream()
                 .filter(doctor -> doctor.getConsultationFee() != null)
                 .filter(doctor -> specialisationId == null
                         || doctor.getSpecialisation().getId().equals(specialisationId))
-                .filter(doctor -> hasDailyCapacity(doctor.getId(), sessionDate))
-                .filter(doctor -> !doctorSessionRepository
-                        .existsOverlappingDoctorSession(
-                                doctor.getId(),
-                                sessionDate,
-                                startTime,
-                                endTime,
-                                SessionStatus.CANCELLED,
-                                NO_EXCLUDED_SESSION_ID
-                        ))
-                .filter(doctor -> !availabilityBlockRepository
-                        .existsActiveOverlap(
-                                doctor.getId(),
-                                startAt,
-                                endAt
-                        ))
-                .filter(doctor -> consultationType != ConsultationType.PHYSICAL
-                        || hasAvailableRoom(sessionDate, startTime, endTime))
+                .filter(doctor -> hasQueueAvailability(
+                        doctor,
+                        sessionDate,
+                        period,
+                        consultationType,
+                        startAt,
+                        endAt
+                ))
                 .map(doctor -> new AvailableDoctorResponse(
                         doctor.getId(),
                         doctor.getFirstName(),
@@ -187,18 +177,22 @@ public class DoctorSessionService {
     public DoctorSession createPatientSelectedSession(
             UUID doctorId,
             LocalDate sessionDate,
-            LocalTime startTime,
+            ConsultationPeriod period,
             ConsultationType consultationType
     ) {
-        LocalDateTime startAt = validatePatientSelectedSlot(
+        validatePatientBookingWindow(
                 sessionDate,
-                startTime,
-                consultationType
+                period
         );
-        LocalDateTime endAt = startAt.plusMinutes(
-                ClinicSchedule.PATIENT_SELECTED_SLOT_MINUTES
+        LocalTime startTime = ClinicSchedule.periodStartTime(period);
+        LocalTime endTime = ClinicSchedule.periodEndTime(period);
+        LocalDateTime startAt = LocalDateTime.of(sessionDate, startTime);
+        LocalDateTime endAt = LocalDateTime.of(sessionDate, endTime);
+
+        doctorSessionRepository.acquirePatientQueueLock(
+                "medichannel:patient-queue:"
+                        + doctorId + ":" + sessionDate + ":" + period
         );
-        LocalTime endTime = endAt.toLocalTime();
 
         Doctor doctor = doctorRepository.findPublicDoctorById(doctorId)
                 .orElseThrow(() -> new ResourceNotFoundException(
@@ -210,7 +204,35 @@ public class DoctorSessionService {
             );
         }
 
-        validateDailyCapacity(doctorId, sessionDate, 1, null);
+        List<DoctorSession> overlappingSessions =
+                doctorSessionRepository.findByDoctor_IdAndSessionDate(
+                        doctorId,
+                        sessionDate
+                ).stream()
+                .filter(session -> session.getStatus() != SessionStatus.CANCELLED)
+                .filter(session -> session.getStartTime().isBefore(endTime)
+                        && session.getEndTime().isAfter(startTime))
+                .toList();
+
+        if (!overlappingSessions.isEmpty()) {
+            if (overlappingSessions.size() == 1) {
+                DoctorSession existing = overlappingSessions.get(0);
+                if (isPatientQueue(existing, startTime, endTime, consultationType)
+                        && isQueueAcceptingBookings(existing)) {
+                    return existing;
+                }
+            }
+            throw new ConflictException(
+                    "This doctor already has a session during the selected period."
+            );
+        }
+
+        validateDailyCapacity(
+                doctorId,
+                sessionDate,
+                ClinicSchedule.PATIENT_QUEUE_CAPACITY,
+                null
+        );
         Room room = consultationType == ConsultationType.PHYSICAL
                 ? findAvailableRoom(sessionDate, startTime, endTime)
                 : null;
@@ -230,10 +252,10 @@ public class DoctorSessionService {
                 startTime,
                 endTime,
                 consultationType,
-                1
+                ClinicSchedule.PATIENT_QUEUE_CAPACITY
         );
         session.updateSchedulingDetails(
-                ClinicSchedule.PATIENT_SELECTED_SLOT_MINUTES,
+                ClinicSchedule.MINUTES_PER_PATIENT,
                 doctor.getConsultationFee()
         );
         session.open();
@@ -246,49 +268,115 @@ public class DoctorSessionService {
             }
             if (hasSqlState(exception, "23514")) {
                 throw new ConflictException(
-                        "The doctor or room is unavailable at the selected time."
+                        "The doctor or room is unavailable during the selected period."
                 );
             }
             throw exception;
         }
     }
 
-    private LocalDateTime validatePatientSelectedSlot(
+    private void validatePatientBookingWindow(
             LocalDate sessionDate,
-            LocalTime startTime,
-            ConsultationType consultationType
+            ConsultationPeriod period
     ) {
-        if (sessionDate == null || startTime == null || consultationType == null) {
+        if (sessionDate == null || period == null) {
             throw new IllegalArgumentException(
-                    "Date, start time, and consultation type are required."
-            );
-        }
-        if (startTime.getSecond() != 0 || startTime.getNano() != 0
-                || startTime.getMinute()
-                        % ClinicSchedule.PATIENT_SELECTED_SLOT_MINUTES != 0) {
-            throw new IllegalArgumentException(
-                    "Choose a time in 30-minute increments."
+                    "Choose an appointment date and a morning or afternoon period."
             );
         }
 
-        LocalDateTime startAt = LocalDateTime.of(sessionDate, startTime);
-        int cutoffMinutes = ClinicSchedule.bookingCloseMinutes(consultationType);
-        if (!startAt.isAfter(LocalDateTime.now(clock).plusMinutes(cutoffMinutes))) {
+        LocalDateTime now = LocalDateTime.now(clock);
+        if (sessionDate.isBefore(now.toLocalDate())) {
             throw new ConflictException(
-                    "Booking closes " + cutoffMinutes
-                            + " minutes before this session starts."
+                    "Choose today or a future appointment date."
             );
         }
-        return startAt;
+
+        if (sessionDate.equals(now.toLocalDate())
+                && !now.toLocalTime().isBefore(
+                        ClinicSchedule.periodEndTime(period)
+                )) {
+            throw new ConflictException(
+                    "Number issuing for this period has ended. "
+                            + "Choose tomorrow or a later date."
+            );
+        }
     }
 
-    private boolean hasDailyCapacity(UUID doctorId, LocalDate sessionDate) {
-        return doctorSessionRepository.sumActiveMaxAppointmentsByDoctorAndDate(
-                doctorId,
-                sessionDate,
-                SessionStatus.CANCELLED,
-                null
-        ) < ClinicSchedule.MAX_APPOINTMENTS_PER_DAY;
+    private boolean hasQueueAvailability(
+            Doctor doctor,
+            LocalDate sessionDate,
+            ConsultationPeriod period,
+            ConsultationType consultationType,
+            LocalDateTime startAt,
+            LocalDateTime endAt
+    ) {
+        LocalTime startTime = ClinicSchedule.periodStartTime(period);
+        LocalTime endTime = ClinicSchedule.periodEndTime(period);
+        List<DoctorSession> overlapping = doctorSessionRepository
+                .findByDoctor_IdAndSessionDate(doctor.getId(), sessionDate)
+                .stream()
+                .filter(session -> session.getStatus() != SessionStatus.CANCELLED)
+                .filter(session -> session.getStartTime().isBefore(endTime)
+                        && session.getEndTime().isAfter(startTime))
+                .toList();
+
+        if (!overlapping.isEmpty()) {
+            return overlapping.size() == 1
+                    && isPatientQueue(
+                            overlapping.get(0),
+                            startTime,
+                            endTime,
+                            consultationType
+                    )
+                    && isQueueAcceptingBookings(overlapping.get(0));
+        }
+
+        return hasDailyCapacity(
+                        doctor.getId(),
+                        sessionDate,
+                        ClinicSchedule.PATIENT_QUEUE_CAPACITY
+                )
+                && !availabilityBlockRepository.existsActiveOverlap(
+                        doctor.getId(),
+                        startAt,
+                        endAt
+                )
+                && (consultationType != ConsultationType.PHYSICAL
+                        || hasAvailableRoom(sessionDate, startTime, endTime));
+    }
+
+    private boolean isPatientQueue(
+            DoctorSession session,
+            LocalTime startTime,
+            LocalTime endTime,
+            ConsultationType consultationType
+    ) {
+        return session.getStartTime().equals(startTime)
+                && session.getEndTime().equals(endTime)
+                && session.getConsultationType() == consultationType;
+    }
+
+    private boolean isQueueAcceptingBookings(DoctorSession session) {
+        return (session.getStatus() == SessionStatus.OPEN
+                        || session.getStatus() == SessionStatus.IN_PROGRESS)
+                && session.getLastAppointmentNumber() < session.getMaxAppointments();
+    }
+
+    private boolean hasDailyCapacity(
+            UUID doctorId,
+            LocalDate sessionDate,
+            int requestedAppointments
+    ) {
+        long alreadyScheduled = doctorSessionRepository
+                .sumActiveMaxAppointmentsByDoctorAndDate(
+                        doctorId,
+                        sessionDate,
+                        SessionStatus.CANCELLED,
+                        null
+                );
+        return alreadyScheduled + requestedAppointments
+                <= ClinicSchedule.MAX_APPOINTMENTS_PER_DAY;
     }
 
     private boolean hasAvailableRoom(
@@ -625,6 +713,12 @@ public class DoctorSessionService {
             UUID actorUserId,
             String actorRole
     ) {
+        if (!"MANAGER".equalsIgnoreCase(actorRole)
+                && !"ADMIN".equalsIgnoreCase(actorRole)) {
+            throw new ForbiddenOperationException(
+                    "Only a manager or administrator can delay a session."
+            );
+        }
         DoctorSession session = requireActorCanManage(
                 sessionId,
                 actorUserId,

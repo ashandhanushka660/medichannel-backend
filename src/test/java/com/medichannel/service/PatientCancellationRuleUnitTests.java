@@ -41,15 +41,12 @@ import com.medichannel.repository.RoleRepository;
 import com.medichannel.repository.UserRepository;
 import com.medichannel.security.PatientDataProtectionService;
 
-/**
- * BR-07: a patient may cancel an unpaid (PENDING) BOOKED appointment until
- * three hours before the session, and a cancelled appointment is retained.
- */
+/** Patient cancellations follow the physical/online cutoff and retain history. */
 class PatientCancellationRuleUnitTests {
 
-    // 04:30 UTC == 10:00 Asia/Colombo. A 13:00 session has a 10:00 deadline.
+    // 06:30 UTC == 12:00 Asia/Colombo. A 13:00 physical queue closes at noon.
     private static final Instant DEADLINE_INSTANT =
-            Instant.parse("2026-11-27T04:30:00Z");
+            Instant.parse("2026-11-27T06:30:00Z");
     private static final LocalDate SESSION_DATE =
             LocalDate.of(2026, 11, 27);
     private static final LocalTime SESSION_START = LocalTime.of(13, 0);
@@ -179,7 +176,7 @@ class PatientCancellationRuleUnitTests {
     }
 
     @Test
-    void unpaidBookingCanBeCancelledExactlyAtTheThreeHourDeadline() {
+    void unpaidBookingCanBeCancelledExactlyAtThePhysicalDeadline() {
         Appointment appointment = bookedPendingAppointment(
                 AppointmentStatus.BOOKED, PaymentStatus.PENDING);
 
@@ -194,10 +191,10 @@ class PatientCancellationRuleUnitTests {
     }
 
     @Test
-    void unpaidBookingCanBeCancelledBeforeTheDeadline() {
+    void unpaidBookingCanBeCancelledBeforeThePhysicalDeadline() {
         Appointment appointment = bookedPendingAppointment(
                 AppointmentStatus.BOOKED, PaymentStatus.PENDING);
-        AppointmentService earlier = serviceAt(Instant.parse("2026-11-27T03:00:00Z"));
+        AppointmentService earlier = serviceAt(Instant.parse("2026-11-27T05:00:00Z"));
 
         assertThatCode(() -> earlier.cancelMyAppointment(
                 userId, appointment.getId(), REASON))
@@ -208,31 +205,58 @@ class PatientCancellationRuleUnitTests {
     }
 
     @Test
-    void cancellationAfterTheDeadlineIsRejected() {
+    void cancellationAfterThePhysicalDeadlineIsRejected() {
         Appointment appointment = bookedPendingAppointment(
                 AppointmentStatus.BOOKED, PaymentStatus.PENDING);
-        AppointmentService later = serviceAt(Instant.parse("2026-11-27T04:30:01Z"));
+        AppointmentService later = serviceAt(Instant.parse("2026-11-27T06:30:01Z"));
 
         assertThatThrownBy(() -> later.cancelMyAppointment(
                 userId, appointment.getId(), REASON))
                 .isInstanceOf(ConflictException.class)
-                .hasMessageContaining("at least three hours before");
+                .hasMessageContaining("at least 60 minutes before");
 
         verify(appointment, never()).cancelForPatient(any(), any());
         verify(appointmentRepository, never()).saveAndFlush(any(Appointment.class));
     }
 
     @Test
-    void paidAppointmentCannotBeCancelledByThePatient() {
+    void paidBookingCanBeCancelledAndKeptForManualRefundProcessing() {
         Appointment appointment = bookedPendingAppointment(
                 AppointmentStatus.BOOKED, PaymentStatus.PAID);
 
-        assertThatThrownBy(() -> appointmentService.cancelMyAppointment(
+        assertThatCode(() -> appointmentService.cancelMyAppointment(
                 userId, appointment.getId(), REASON))
-                .isInstanceOf(ConflictException.class)
-                .hasMessageContaining("Paid appointments cannot be cancelled");
+                .doesNotThrowAnyException();
 
-        verify(appointmentRepository, never()).saveAndFlush(any(Appointment.class));
+        verify(appointment).cancelForPatient(any(Instant.class), eq(ENCRYPTED_REASON));
+        verify(appointmentRepository).saveAndFlush(appointment);
+    }
+
+    @Test
+    void acceptedQueueAppointmentCanBeCancelledBeforeItsDeadline() {
+        Appointment appointment = bookedPendingAppointment(
+                AppointmentStatus.ARRIVED, PaymentStatus.PAID);
+
+        assertThatCode(() -> appointmentService.cancelMyAppointment(
+                userId, appointment.getId(), REASON))
+                .doesNotThrowAnyException();
+
+        verify(appointment).cancelForPatient(any(Instant.class), eq(ENCRYPTED_REASON));
+    }
+
+    @Test
+    void onlineBookingUsesTheThirtyMinuteCancellationCutoff() {
+        Appointment appointment = bookedPendingAppointment(
+                AppointmentStatus.BOOKED, PaymentStatus.PENDING);
+        when(appointment.getSession().getConsultationType())
+                .thenReturn(ConsultationType.ONLINE);
+        AppointmentService atDeadline = serviceAt(
+                Instant.parse("2026-11-27T07:00:00Z")
+        );
+
+        assertThatCode(() -> atDeadline.cancelMyAppointment(
+                userId, appointment.getId(), REASON))
+                .doesNotThrowAnyException();
     }
 
     @Test
@@ -256,7 +280,7 @@ class PatientCancellationRuleUnitTests {
         assertThatThrownBy(() -> appointmentService.cancelMyAppointment(
                 userId, appointment.getId(), REASON))
                 .isInstanceOf(ConflictException.class)
-                .hasMessageContaining("Only booked appointments");
+                .hasMessageContaining("Completed or missed");
 
         verify(appointmentRepository, never()).saveAndFlush(any(Appointment.class));
     }

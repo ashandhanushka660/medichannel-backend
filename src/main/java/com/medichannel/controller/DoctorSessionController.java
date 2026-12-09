@@ -21,6 +21,7 @@ import com.medichannel.dto.session.DoctorSessionResponse;
 import com.medichannel.dto.session.ManagerSessionResponse;
 import com.medichannel.dto.session.SessionCancellationRequest;
 import com.medichannel.dto.session.SessionDelayRequest;
+import com.medichannel.enums.ConsultationPeriod;
 import com.medichannel.enums.ConsultationType;
 import com.medichannel.enums.SessionStatus;
 import com.medichannel.service.DoctorSessionService;
@@ -67,15 +68,14 @@ public class DoctorSessionController {
     public ResponseEntity<List<AvailableDoctorResponse>> getAvailableDoctors(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
                     LocalDate date,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.TIME)
-                    LocalTime startTime,
+            @RequestParam ConsultationPeriod period,
             @RequestParam ConsultationType consultationType,
             @RequestParam(required = false) UUID specialisationId
     ) {
         return ResponseEntity.ok(
                 doctorSessionService.getAvailableDoctors(
                         date,
-                        startTime,
+                        period,
                         consultationType,
                         specialisationId
                 )

@@ -218,19 +218,16 @@ public class Appointment {
                 STAFF_CANCELLATION_PREFIX + "CANCELLED";
     }
 
-    /** Patient cancellation is limited to unpaid, booked appointments. */
+    /** Patient cancellation is allowed before the session cutoff, paid or not. */
     public void cancelForPatient(
         Instant cancellationTime,
         String encryptedCancellationReason
     ) {
-        if (status != AppointmentStatus.BOOKED) {
+        if (status == AppointmentStatus.CANCELLED
+                || status == AppointmentStatus.COMPLETED
+                || status == AppointmentStatus.NO_SHOW) {
             throw new IllegalStateException(
-                    "Only booked appointments can be cancelled."
-            );
-        }
-        if (paymentStatus != PaymentStatus.PENDING) {
-            throw new IllegalStateException(
-                    "Paid appointments cannot be cancelled by patients."
+                    "This appointment is no longer cancellable."
             );
         }
         if (cancellationTime == null) {

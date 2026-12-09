@@ -80,10 +80,10 @@ createdAt, updatedAt }`. PII is encrypted at rest.
 | Method | Path | Description |
 |---|---|---|
 | `POST` | `/appointments` | Book a session |
-| `POST` | `/appointments/preferred-slot` | Book a patient-selected doctor/date/time slot |
+| `POST` | `/appointments/preferred-slot` | Join a patient-selected doctor/date/period queue |
 | `GET` | `/appointments/me` | Own appointment history |
 | `GET` | `/appointments/{appointmentId}` | Own appointment |
-| `PATCH` | `/appointments/{appointmentId}/cancel` | Cancel before the session |
+| `PATCH` | `/appointments/{appointmentId}/cancel` | Cancel before the physical/online cutoff |
 | `PATCH` | `/appointments/{appointmentId}/hide` | Clear a closed row from this patient's history view |
 
 Legacy session booking request:
@@ -95,11 +95,12 @@ Legacy session booking request:
 }
 ```
 
-The preferred-slot request accepts `doctorId`, `sessionDate`, `startTime`,
-`consultationType` (`PHYSICAL` or `ONLINE`), and `reason`. Start times use
-30-minute increments; the service creates a single-patient, 30-minute session
-and books it in one transaction. Available doctors for a preferred slot can be
-queried with `GET /sessions/available-doctors?date=YYYY-MM-DD&startTime=HH:mm&consultationType=PHYSICAL`
+The preferred-slot request accepts `doctorId`, `sessionDate`, `period`
+(`MORNING` or `EVENING`), `consultationType` (`PHYSICAL` or `ONLINE`), and
+`reason`. It assigns the next number in the doctor's shared queue for that
+date and period. New queues default to 30 numbers each, with a combined limit
+of 60 per doctor per day. Available doctors can be searched with
+`GET /sessions/available-doctors?date=YYYY-MM-DD&period=MORNING&consultationType=PHYSICAL`
 and optional `specialisationId`.
 
 Response fields include `appointmentId`, `appointmentNumber`, `sessionDate`,
@@ -107,12 +108,19 @@ Response fields include `appointmentId`, `appointmentNumber`, `sessionDate`,
 `consultationFeeLkr`, `doctorId`, `doctorName`, `specialisation`,
 `consultationType`, `roomNumber`, `paymentMethod`, and lifecycle timestamps.
 
-Booking rules: sessions may be scheduled throughout the day, including
-weekends and holidays. Booking closes 60 minutes before a physical session and
-30 minutes before an online session. A doctor can have at most 60 scheduled
-patients per date, with no overlapping doctor or room sessions. Active manager
-availability blocks also prevent booking. The database allocates appointment
-numbers atomically; cancelled numbers are not reused.
+Booking rules: online bookings are available 24/7 for future dates. Same-day
+numbers are issued in the morning period (07:00–12:30) and afternoon period
+(13:30–15:00); after a period closes, choose tomorrow or a later date. Doctors
+remain on duty until 16:00, with a lunch break from 12:30–13:30, so an active
+queue can continue after number issuing closes. Each patient's estimated wait
+uses the session's configured minutes-per-patient value (5–30 minutes) and is
+an estimate. Physical cancellations close 60 minutes before the period starts;
+online cancellations close 30 minutes before. Patients may cancel unpaid or
+paid appointments before that cutoff; paid cancellations notify clinic staff
+for manual refund processing. Completed and no-show appointments cannot be
+cancelled. The database allocates queue numbers atomically; cancelled numbers
+are never reused. Doctor acceptance remains required before payment is
+available. Only manager/admin users can delay a queue.
 
 Preferred-slot request:
 
@@ -120,7 +128,7 @@ Preferred-slot request:
 {
   "doctorId": "uuid",
   "sessionDate": "2026-12-01",
-  "startTime": "09:30",
+  "period": "MORNING",
   "consultationType": "PHYSICAL",
   "reason": "Persistent headache"
 }
@@ -361,7 +369,7 @@ return `409`. Unknown role filters return `400`.
 | Method | Path | Access |
 |---|---|---|
 | `GET` | `/sessions?doctorId=&specialisationId=&date=` | Public |
-| `GET` | `/sessions/available-doctors?date=&startTime=&consultationType=&specialisationId=` | Public |
+| `GET` | `/sessions/available-doctors?date=&period=&consultationType=&specialisationId=` | Public |
 | `GET` | `/sessions/{sessionId}` | Authenticated |
 | `POST` | `/sessions` | ADMIN/MANAGER |
 | `PUT` | `/sessions/{sessionId}` | ADMIN/MANAGER |

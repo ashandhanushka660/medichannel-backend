@@ -35,6 +35,7 @@ import com.medichannel.entity.Patient;
 import com.medichannel.entity.Role;
 import com.medichannel.entity.User;
 import com.medichannel.enums.AppointmentStatus;
+import com.medichannel.enums.ConsultationPeriod;
 import com.medichannel.enums.ConsultationType;
 import com.medichannel.enums.NotificationType;
 import com.medichannel.enums.PaymentStatus;
@@ -152,7 +153,7 @@ public class AppointmentService {
         DoctorSession session = doctorSessionService.createPatientSelectedSession(
                 request.doctorId(),
                 request.sessionDate(),
-                request.startTime(),
+                request.period(),
                 request.consultationType()
         );
         AppointmentResponse response = createAppointment(
@@ -166,8 +167,8 @@ public class AppointmentService {
                 "PREFERRED_SLOT_APPOINTMENT_CREATED",
                 "Appointment " + response.appointmentId()
                         + " created for doctor " + request.doctorId()
-                        + " at " + request.sessionDate()
-                        + " " + request.startTime(),
+                        + " on " + request.sessionDate()
+                        + " during " + request.period(),
                 null,
                 response.appointmentId()
         );
@@ -467,7 +468,8 @@ public class AppointmentService {
         );
     }
 
-    // PATCH: Patients may cancel unpaid bookings before the three-hour cutoff.
+    // PATCH: Patients may cancel unpaid or paid appointments before the
+    // consultation-period cutoff.
     @Transactional
     public AppointmentResponse cancelMyAppointment(
             UUID userId,
@@ -488,16 +490,10 @@ public class AppointmentService {
             );
         }
 
-        if (appointment.getStatus() != AppointmentStatus.BOOKED) {
+        if (appointment.getStatus() == AppointmentStatus.COMPLETED
+                || appointment.getStatus() == AppointmentStatus.NO_SHOW) {
             throw new ConflictException(
-                    "Only booked appointments can be cancelled by patients."
-            );
-        }
-
-        if (appointment.getPaymentStatus() != PaymentStatus.PENDING) {
-            throw new ConflictException(
-                    "Paid appointments cannot be cancelled by patients. "
-                    + "Please contact the hospital staff."
+                    "Completed or missed appointments cannot be cancelled."
             );
         }
 
@@ -506,15 +502,21 @@ public class AppointmentService {
                 session.getSessionDate(),
                 session.getStartTime()
         );
-        LocalDateTime cancellationDeadline = sessionStart.minusHours(3);
+        int cutoffMinutes = ClinicSchedule.bookingCloseMinutes(
+                session.getConsultationType()
+        );
+        LocalDateTime cancellationDeadline = sessionStart.minusMinutes(
+                cutoffMinutes
+        );
         LocalDateTime now = LocalDateTime.now(
                 clock.withZone(TimeConfiguration.APPLICATION_ZONE)
         );
 
         if (now.isAfter(cancellationDeadline)) {
             throw new ConflictException(
-                    "Appointments can only be cancelled at least three hours "
-                    + "before the session starts."
+                    "Appointments can only be cancelled at least "
+                            + cutoffMinutes
+                            + " minutes before the session starts."
             );
         }
 
@@ -538,6 +540,9 @@ public class AppointmentService {
         );
 
         notifyAppointmentCancelled(saved);
+        if (saved.getPaymentStatus() == PaymentStatus.PAID) {
+            notifyManualRefundRequired(saved);
+        }
 
         publishQueue(saved);
 
@@ -880,24 +885,20 @@ public class AppointmentService {
             UUID appointmentId,
             int minutes
     ) {
+        if (!"MANAGER".equalsIgnoreCase(role)
+                && !"ADMIN".equalsIgnoreCase(role)) {
+            throw new ForbiddenOperationException(
+                    "Only a manager or administrator can delay a patient queue."
+            );
+        }
         if (minutes < 0) {
             throw new IllegalArgumentException("Delay cannot be negative.");
         }
 
-        Appointment target;
-        if ("DOCTOR".equalsIgnoreCase(role)) {
-            target = findDoctorAppointment(userId, appointmentId);
-        } else if ("ADMIN".equalsIgnoreCase(role)
-                || "MANAGER".equalsIgnoreCase(role)) {
-            target = appointmentRepository.findById(appointmentId)
-                    .orElseThrow(() -> new ResourceNotFoundException(
-                            "Appointment was not found."
-                    ));
-        } else {
-            throw new ForbiddenOperationException(
-                    "Only hospital staff or the assigned doctor can delay a queue."
-            );
-        }
+        Appointment target = appointmentRepository.findById(appointmentId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Appointment was not found."
+                ));
 
         if (target.getAppointmentNumber() == null
                 || !ACTIVE_STATUSES.contains(target.getStatus())) {
@@ -1567,6 +1568,28 @@ public class AppointmentService {
         );
     }
 
+    private void notifyManualRefundRequired(Appointment appointment) {
+        String message = "Patient cancelled paid appointment #"
+                + appointment.getAppointmentNumber()
+                + " for " + appointment.getSession().getSessionDate()
+                + " at " + appointment.getSession().getStartTime()
+                + ". Process the refund manually.";
+        java.util.stream.Stream.concat(
+                userRepository.findAllByRole_NameOrderByCreatedAtDesc("MANAGER")
+                        .stream(),
+                userRepository.findAllByRole_NameOrderByCreatedAtDesc("ADMIN")
+                        .stream()
+        )
+                .filter(user -> "ACTIVE".equals(user.getAccountStatus()))
+                .forEach(user -> notificationService.createOnceForAppointment(
+                        user.getId(),
+                        NotificationType.APPOINTMENT_CANCELLED,
+                        "Manual refund required",
+                        message,
+                        appointment.getId()
+                ));
+    }
+
     private Patient getEligiblePatient(UUID userId) {
 
         User user = userRepository.findByIdWithRole(userId)
@@ -1616,25 +1639,22 @@ public class AppointmentService {
             );
         }
 
-        int bookingCloseMinutes = ClinicSchedule.bookingCloseMinutes(
-                session.getConsultationType()
-        );
-
-        LocalDateTime sessionStart = LocalDateTime.of(
-                session.getSessionDate(),
-                session.getStartTime()
-        );
-
-        LocalDateTime bookingDeadline =
-                sessionStart.minusMinutes(bookingCloseMinutes);
-
         LocalDateTime now = LocalDateTime.now(
                 clock.withZone(TimeConfiguration.APPLICATION_ZONE)
         );
 
-        if (!now.isBefore(bookingDeadline)) {
+        ConsultationPeriod period = ClinicSchedule.periodFor(
+                session.getStartTime()
+        );
+        if (period == null
+                || (session.getSessionDate().equals(now.toLocalDate())
+                        && !now.toLocalTime().isBefore(
+                                ClinicSchedule.periodEndTime(period)
+                        ))
+                || session.getSessionDate().isBefore(now.toLocalDate())) {
             throw new ConflictException(
-                    "The booking deadline for this session has passed."
+                    "Number issuing for this period has ended. "
+                            + "Choose tomorrow or a later date."
             );
         }
     }

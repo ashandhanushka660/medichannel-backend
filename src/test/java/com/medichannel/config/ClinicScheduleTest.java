@@ -40,22 +40,30 @@ class ClinicScheduleTest {
     }
 
     @Test
-    void anyNonEmptyTimeWindowIsAllowed() {
+    void sessionsMustStayInsideOneNumberIssuingWindow() {
         assertThat(ClinicSchedule.isAllowedWindow(
                 LocalTime.of(7, 0),
-                LocalTime.of(11, 0)
+                LocalTime.of(12, 30)
         )).isTrue();
         assertThat(ClinicSchedule.isAllowedWindow(
-                LocalTime.of(13, 0),
+                LocalTime.of(13, 30),
                 LocalTime.of(15, 0)
         )).isTrue();
         assertThat(ClinicSchedule.isAllowedWindow(
                 LocalTime.of(7, 0),
                 LocalTime.of(16, 0)
+        )).isFalse();
+        assertThat(ClinicSchedule.isAllowedWindow(
+                LocalTime.of(12, 0),
+                LocalTime.of(13, 0)
+        )).isFalse();
+        assertThat(ClinicSchedule.isAllowedWindow(
+                LocalTime.of(12, 0),
+                LocalTime.of(12, 30)
         )).isTrue();
         assertThat(ClinicSchedule.isAllowedWindow(
-                LocalTime.of(11, 0),
-                LocalTime.of(13, 0)
+                LocalTime.of(14, 30),
+                LocalTime.of(15, 0)
         )).isTrue();
         assertThat(ClinicSchedule.isAllowedWindow(
                 LocalTime.of(11, 0),
@@ -74,27 +82,35 @@ class ClinicScheduleTest {
     }
 
     @Test
-    void noFixedBreakClosesBookingAndLegacyPeriodsMapByNoon() {
-        assertThat(ClinicSchedule.isBreak(LocalTime.of(10, 59))).isFalse();
-        assertThat(ClinicSchedule.isBreak(LocalTime.of(11, 0))).isFalse();
-        assertThat(ClinicSchedule.isBreak(LocalTime.of(12, 59))).isFalse();
-        assertThat(ClinicSchedule.isBreak(LocalTime.of(13, 0))).isFalse();
+    void lunchBreakAndDutyHoursMatchPublishedPeriods() {
+        assertThat(ClinicSchedule.isBreak(LocalTime.of(12, 29))).isFalse();
+        assertThat(ClinicSchedule.isBreak(LocalTime.of(12, 30))).isTrue();
+        assertThat(ClinicSchedule.isBreak(LocalTime.of(13, 0))).isTrue();
+        assertThat(ClinicSchedule.isBreak(LocalTime.of(13, 30))).isFalse();
+        assertThat(ClinicSchedule.START_TIME).isEqualTo(LocalTime.of(7, 0));
+        assertThat(ClinicSchedule.END_TIME).isEqualTo(LocalTime.of(16, 0));
+        assertThat(ClinicSchedule.SAME_DAY_BOOKING_CUTOFF)
+                .isEqualTo(LocalTime.of(15, 0));
 
         assertThat(ClinicSchedule.periodFor(LocalTime.of(7, 0)))
                 .isEqualTo(ConsultationPeriod.MORNING);
-        assertThat(ClinicSchedule.periodFor(LocalTime.of(13, 0)))
+        assertThat(ClinicSchedule.periodFor(LocalTime.of(13, 30)))
                 .isEqualTo(ConsultationPeriod.EVENING);
-        assertThat(ClinicSchedule.periodFor(LocalTime.of(11, 0)))
+        assertThat(ClinicSchedule.periodFor(LocalTime.of(12, 0)))
                 .isEqualTo(ConsultationPeriod.MORNING);
-        assertThat(ClinicSchedule.periodFor(LocalTime.NOON))
-                .isEqualTo(ConsultationPeriod.EVENING);
+        assertThat(ClinicSchedule.periodFor(LocalTime.of(13, 0))).isNull();
+        assertThat(ClinicSchedule.periodEndTime(ConsultationPeriod.MORNING))
+                .isEqualTo(LocalTime.of(12, 30));
+        assertThat(ClinicSchedule.periodEndTime(ConsultationPeriod.EVENING))
+                .isEqualTo(LocalTime.of(15, 0));
     }
 
     @Test
     void sessionAndDailyCapacityAreSixtyPatients() {
         assertThat(ClinicSchedule.MAX_APPOINTMENTS_PER_SESSION).isEqualTo(60);
         assertThat(ClinicSchedule.MAX_APPOINTMENTS_PER_DAY).isEqualTo(60);
-        assertThat(ClinicSchedule.MINUTES_PER_PATIENT).isEqualTo(30);
+        assertThat(ClinicSchedule.MINUTES_PER_PATIENT).isEqualTo(10);
         assertThat(ClinicSchedule.MAX_SLOT_MINUTES).isEqualTo(30);
+        assertThat(ClinicSchedule.PATIENT_QUEUE_CAPACITY).isEqualTo(30);
     }
 }
