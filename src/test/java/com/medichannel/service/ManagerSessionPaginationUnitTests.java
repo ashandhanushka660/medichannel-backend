@@ -45,6 +45,7 @@ import com.medichannel.enums.RoomType;
 import com.medichannel.enums.SessionStatus;
 import com.medichannel.repository.AppointmentRepository;
 import com.medichannel.repository.AppointmentRepository.SessionActiveCount;
+import com.medichannel.repository.DoctorAvailabilityBlockRepository;
 import com.medichannel.repository.DoctorRepository;
 import com.medichannel.repository.DoctorSessionRepository;
 import com.medichannel.repository.RoomRepository;
@@ -86,6 +87,7 @@ public class ManagerSessionPaginationUnitTests {
                 doctorRepository,
                 roomRepository,
                 appointmentRepository,
+                mock(DoctorAvailabilityBlockRepository.class),
                 sessionQueueService,
                 auditLogService,
                 notificationService,

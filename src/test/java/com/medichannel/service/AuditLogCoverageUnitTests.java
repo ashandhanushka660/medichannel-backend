@@ -73,6 +73,7 @@ import com.medichannel.enums.ConsultationType;
 import com.medichannel.enums.RoomType;
 import com.medichannel.exception.InvalidCredentialsException;
 import com.medichannel.repository.AppointmentRepository;
+import com.medichannel.repository.DoctorAvailabilityBlockRepository;
 import com.medichannel.repository.AuditLogRepository;
 import com.medichannel.repository.ChatMessageRepository;
 import com.medichannel.repository.ConsultationSummaryRepository;
@@ -356,7 +357,7 @@ class AuditLogCoverageUnitTests {
                 userRepository, mock(NotificationRepository.class), dataProtection,
                 mock(RoleRepository.class), mock(PasswordEncoder.class),
                 mock(NotificationService.class), mock(AppointmentAccessPolicy.class),
-                queueService, auditLogService, fixedClock
+                queueService, mock(DoctorSessionService.class), auditLogService, fixedClock
         );
 
         String secretSymptom = "Severe chest pain and palpitations";
@@ -422,6 +423,7 @@ class AuditLogCoverageUnitTests {
         Clock fixedClock = Clock.fixed(Instant.parse("2099-05-01T08:00:00Z"), ZoneId.of("Asia/Colombo"));
         DoctorSessionService service = new DoctorSessionService(
                 sessionRepository, doctorRepository, roomRepository, appointmentRepository,
+                mock(DoctorAvailabilityBlockRepository.class),
                 mock(SessionQueueService.class), auditLogService, mock(NotificationService.class),
                 fixedClock, userRepository, mock(PatientDataProtectionService.class)
         );

@@ -102,6 +102,7 @@ class PatientCancellationRuleUnitTests {
                 notificationService,
                 accessPolicy,
                 sessionQueueService,
+                mock(DoctorSessionService.class),
                 auditLogService,
                 Clock.fixed(now, ZoneOffset.UTC)
         );

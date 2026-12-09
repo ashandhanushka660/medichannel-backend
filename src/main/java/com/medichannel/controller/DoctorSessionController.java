@@ -15,6 +15,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
 import com.medichannel.dto.common.PagedResponse;
+import com.medichannel.dto.directory.AvailableDoctorResponse;
 import com.medichannel.dto.session.DoctorSessionRequest;
 import com.medichannel.dto.session.DoctorSessionResponse;
 import com.medichannel.dto.session.ManagerSessionResponse;
@@ -58,6 +59,25 @@ public class DoctorSessionController {
                         q,
                         consultationType,
                         period
+                )
+        );
+    }
+
+    @GetMapping("/available-doctors")
+    public ResponseEntity<List<AvailableDoctorResponse>> getAvailableDoctors(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+                    LocalDate date,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.TIME)
+                    LocalTime startTime,
+            @RequestParam ConsultationType consultationType,
+            @RequestParam(required = false) UUID specialisationId
+    ) {
+        return ResponseEntity.ok(
+                doctorSessionService.getAvailableDoctors(
+                        date,
+                        startTime,
+                        consultationType,
+                        specialisationId
                 )
         );
     }

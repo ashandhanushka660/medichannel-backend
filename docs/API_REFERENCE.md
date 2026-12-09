@@ -80,33 +80,51 @@ createdAt, updatedAt }`. PII is encrypted at rest.
 | Method | Path | Description |
 |---|---|---|
 | `POST` | `/appointments` | Book a session |
+| `POST` | `/appointments/preferred-slot` | Book a patient-selected doctor/date/time slot |
 | `GET` | `/appointments/me` | Own appointment history |
 | `GET` | `/appointments/{appointmentId}` | Own appointment |
 | `PATCH` | `/appointments/{appointmentId}/cancel` | Cancel before the session |
 | `PATCH` | `/appointments/{appointmentId}/hide` | Clear a closed row from this patient's history view |
 
-Booking request:
+Legacy session booking request:
 
 ```json
 {
   "sessionId": "uuid",
-  "reason": "Persistent headache",
-  "period": "MORNING"
+  "reason": "Persistent headache"
 }
 ```
 
-`period` is required and must be `MORNING` (07:00–11:00) or `EVENING`
-(13:00–15:00). A mismatch with the selected session returns `400`.
+The preferred-slot request accepts `doctorId`, `sessionDate`, `startTime`,
+`consultationType` (`PHYSICAL` or `ONLINE`), and `reason`. Start times use
+30-minute increments; the service creates a single-patient, 30-minute session
+and books it in one transaction. Available doctors for a preferred slot can be
+queried with `GET /sessions/available-doctors?date=YYYY-MM-DD&startTime=HH:mm&consultationType=PHYSICAL`
+and optional `specialisationId`.
 
 Response fields include `appointmentId`, `appointmentNumber`, `sessionDate`,
 `sessionStartTime`, `estimatedConsultationTime`, `status`, `paymentStatus`,
 `consultationFeeLkr`, `doctorId`, `doctorName`, `specialisation`,
 `consultationType`, `roomNumber`, `paymentMethod`, and lifecycle timestamps.
 
-Booking rules: session must be `OPEN`, before the booking deadline (60 min
-physical / 30 min online), capacity available, one active booking per patient
-per session. No appointment number is issued during the 11:00–13:00 break;
-both patient and reception booking return `409` then.
+Booking rules: sessions may be scheduled throughout the day, including
+weekends and holidays. Booking closes 60 minutes before a physical session and
+30 minutes before an online session. A doctor can have at most 60 scheduled
+patients per date, with no overlapping doctor or room sessions. Active manager
+availability blocks also prevent booking. The database allocates appointment
+numbers atomically; cancelled numbers are not reused.
+
+Preferred-slot request:
+
+```json
+{
+  "doctorId": "uuid",
+  "sessionDate": "2026-12-01",
+  "startTime": "09:30",
+  "consultationType": "PHYSICAL",
+  "reason": "Persistent headache"
+}
+```
 
 `PATCH /appointments/{appointmentId}/hide` is a non-destructive, participant-
 scoped visibility change. It is allowed only for `COMPLETED`, `NO_SHOW` or
@@ -343,6 +361,7 @@ return `409`. Unknown role filters return `400`.
 | Method | Path | Access |
 |---|---|---|
 | `GET` | `/sessions?doctorId=&specialisationId=&date=` | Public |
+| `GET` | `/sessions/available-doctors?date=&startTime=&consultationType=&specialisationId=` | Public |
 | `GET` | `/sessions/{sessionId}` | Authenticated |
 | `POST` | `/sessions` | ADMIN/MANAGER |
 | `PUT` | `/sessions/{sessionId}` | ADMIN/MANAGER |
@@ -369,6 +388,15 @@ Create/update request:
 ```
 
 Delay request: `{ "delayMinutes": 15 }`.
+
+Sessions can be scheduled at any time of day. `maxAppointments` is limited to
+1–60 and `minutesPerPatient` to 5–30. Managers can block a doctor's
+availability for a date/time range with
+`GET /manager/doctor-availability-blocks`,
+`POST /manager/doctor-availability-blocks` (`doctorId`, `startAt`, `endAt`),
+and `DELETE /manager/doctor-availability-blocks/{blockId}`. Block timestamps
+are hospital-local `LocalDateTime` values (Asia/Colombo); overlapping sessions
+must be cancelled or rescheduled before a block is created.
 
 ---
 

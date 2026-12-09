@@ -17,7 +17,6 @@ public record AppointmentBookingRequest(
         @Size(max = 2000, message = "Consultation reason must not exceed 2000 characters.")
         String reason,
 
-        @NotNull(message = "Consultation period is required.")
         ConsultationPeriod period
 
 ) {

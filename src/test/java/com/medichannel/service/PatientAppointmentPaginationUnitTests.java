@@ -87,6 +87,7 @@ class PatientAppointmentPaginationUnitTests {
                 mock(NotificationService.class),
                 mock(AppointmentAccessPolicy.class),
                 mock(SessionQueueService.class),
+                mock(DoctorSessionService.class),
                 mock(AuditLogService.class),
                 Clock.fixed(Instant.parse("2026-11-27T10:00:00Z"), ZoneOffset.UTC)
         );

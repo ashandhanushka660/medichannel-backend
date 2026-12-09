@@ -157,6 +157,10 @@ public class SecurityConfig {
                                 "/api/v1/appointments"
                         ).hasRole("CUSTOMER")
                         .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/appointments/preferred-slot"
+                        ).hasRole("CUSTOMER")
+                        .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/v1/appointments/me",
                                 "/api/v1/appointments/*"
@@ -292,6 +296,11 @@ public class SecurityConfig {
                                 "/api/v1/admin/**"
                         ).hasRole("ADMIN")
 
+                        // Manager availability windows.
+                        .requestMatchers(
+                                "/api/v1/manager/**"
+                        ).hasAnyRole("ADMIN", "MANAGER")
+
                         // Public doctor directory and details.
                         .requestMatchers(
                                 HttpMethod.GET,
@@ -362,7 +371,8 @@ public class SecurityConfig {
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/v1/sessions",
-                                "/api/v1/sessions/search"
+                                "/api/v1/sessions/search",
+                                "/api/v1/sessions/available-doctors"
                         ).permitAll()
 
                         // Doctor session creation: Admin or Manager only.

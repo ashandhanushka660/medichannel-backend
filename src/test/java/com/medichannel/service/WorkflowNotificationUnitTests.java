@@ -131,6 +131,7 @@ class WorkflowNotificationUnitTests {
                 notificationService,
                 accessPolicy,
                 sessionQueueService,
+                mock(DoctorSessionService.class),
                 auditLogService,
                 FIXED_CLOCK
         );

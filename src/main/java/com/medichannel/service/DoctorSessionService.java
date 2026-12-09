@@ -7,6 +7,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -22,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.medichannel.config.ClinicSchedule;
 import com.medichannel.dto.common.PagedResponse;
+import com.medichannel.dto.directory.AvailableDoctorResponse;
 import com.medichannel.dto.queue.SessionQueueSummary;
 import com.medichannel.dto.session.DoctorSessionRequest;
 import com.medichannel.dto.session.DoctorSessionResponse;
@@ -38,6 +40,7 @@ import com.medichannel.exception.ConflictException;
 import com.medichannel.exception.ForbiddenOperationException;
 import com.medichannel.exception.ResourceNotFoundException;
 import com.medichannel.repository.AppointmentRepository;
+import com.medichannel.repository.DoctorAvailabilityBlockRepository;
 import com.medichannel.repository.DoctorRepository;
 import com.medichannel.repository.DoctorSessionRepository;
 import com.medichannel.repository.RoomRepository;
@@ -70,6 +73,7 @@ public class DoctorSessionService {
     private final DoctorRepository doctorRepository;
     private final RoomRepository roomRepository;
     private final AppointmentRepository appointmentRepository;
+    private final DoctorAvailabilityBlockRepository availabilityBlockRepository;
     private final SessionQueueService sessionQueueService;
     private final AuditLogService auditLogService;
     private final NotificationService notificationService;
@@ -82,6 +86,7 @@ public class DoctorSessionService {
             DoctorRepository doctorRepository,
             RoomRepository roomRepository,
             AppointmentRepository appointmentRepository,
+            DoctorAvailabilityBlockRepository availabilityBlockRepository,
             SessionQueueService sessionQueueService,
             AuditLogService auditLogService,
             NotificationService notificationService,
@@ -93,6 +98,7 @@ public class DoctorSessionService {
         this.doctorRepository = doctorRepository;
         this.roomRepository = roomRepository;
         this.appointmentRepository = appointmentRepository;
+        this.availabilityBlockRepository = availabilityBlockRepository;
         this.sessionQueueService = sessionQueueService;
         this.auditLogService = auditLogService;
         this.notificationService = notificationService;
@@ -125,6 +131,203 @@ public class DoctorSessionService {
         } catch (Exception ignored) {
         }
         return "manager@medichannel.demo";
+    }
+
+    @Transactional(readOnly = true)
+    public List<AvailableDoctorResponse> getAvailableDoctors(
+            LocalDate sessionDate,
+            LocalTime startTime,
+            ConsultationType consultationType,
+            UUID specialisationId
+    ) {
+        LocalDateTime startAt = validatePatientSelectedSlot(
+                sessionDate,
+                startTime,
+                consultationType
+        );
+        LocalDateTime endAt = startAt.plusMinutes(
+                ClinicSchedule.PATIENT_SELECTED_SLOT_MINUTES
+        );
+        LocalTime endTime = endAt.toLocalTime();
+
+        return doctorRepository.findPublicDirectory().stream()
+                .filter(doctor -> doctor.getConsultationFee() != null)
+                .filter(doctor -> specialisationId == null
+                        || doctor.getSpecialisation().getId().equals(specialisationId))
+                .filter(doctor -> hasDailyCapacity(doctor.getId(), sessionDate))
+                .filter(doctor -> !doctorSessionRepository
+                        .existsOverlappingDoctorSession(
+                                doctor.getId(),
+                                sessionDate,
+                                startTime,
+                                endTime,
+                                SessionStatus.CANCELLED,
+                                NO_EXCLUDED_SESSION_ID
+                        ))
+                .filter(doctor -> !availabilityBlockRepository
+                        .existsActiveOverlap(
+                                doctor.getId(),
+                                startAt,
+                                endAt
+                        ))
+                .filter(doctor -> consultationType != ConsultationType.PHYSICAL
+                        || hasAvailableRoom(sessionDate, startTime, endTime))
+                .map(doctor -> new AvailableDoctorResponse(
+                        doctor.getId(),
+                        doctor.getFirstName(),
+                        doctor.getLastName(),
+                        doctor.getSpecialisation().getName(),
+                        doctor.getSpecialisation().getId(),
+                        doctor.getConsultationFee()
+                ))
+                .toList();
+    }
+
+    @Transactional
+    public DoctorSession createPatientSelectedSession(
+            UUID doctorId,
+            LocalDate sessionDate,
+            LocalTime startTime,
+            ConsultationType consultationType
+    ) {
+        LocalDateTime startAt = validatePatientSelectedSlot(
+                sessionDate,
+                startTime,
+                consultationType
+        );
+        LocalDateTime endAt = startAt.plusMinutes(
+                ClinicSchedule.PATIENT_SELECTED_SLOT_MINUTES
+        );
+        LocalTime endTime = endAt.toLocalTime();
+
+        Doctor doctor = doctorRepository.findPublicDoctorById(doctorId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "An available doctor was not found."
+                ));
+        if (doctor.getConsultationFee() == null) {
+            throw new ConflictException(
+                    "This doctor has not published a consultation fee."
+            );
+        }
+
+        validateDailyCapacity(doctorId, sessionDate, 1, null);
+        Room room = consultationType == ConsultationType.PHYSICAL
+                ? findAvailableRoom(sessionDate, startTime, endTime)
+                : null;
+        validateNoOverlap(
+                doctorId,
+                room,
+                sessionDate,
+                startTime,
+                endTime,
+                null
+        );
+
+        DoctorSession session = new DoctorSession(
+                doctor,
+                room,
+                sessionDate,
+                startTime,
+                endTime,
+                consultationType,
+                1
+        );
+        session.updateSchedulingDetails(
+                ClinicSchedule.PATIENT_SELECTED_SLOT_MINUTES,
+                doctor.getConsultationFee()
+        );
+        session.open();
+
+        try {
+            return doctorSessionRepository.saveAndFlush(session);
+        } catch (DataIntegrityViolationException exception) {
+            if (hasSqlState(exception, "23P01")) {
+                throw overlapConflictException(exception);
+            }
+            if (hasSqlState(exception, "23514")) {
+                throw new ConflictException(
+                        "The doctor or room is unavailable at the selected time."
+                );
+            }
+            throw exception;
+        }
+    }
+
+    private LocalDateTime validatePatientSelectedSlot(
+            LocalDate sessionDate,
+            LocalTime startTime,
+            ConsultationType consultationType
+    ) {
+        if (sessionDate == null || startTime == null || consultationType == null) {
+            throw new IllegalArgumentException(
+                    "Date, start time, and consultation type are required."
+            );
+        }
+        if (startTime.getSecond() != 0 || startTime.getNano() != 0
+                || startTime.getMinute()
+                        % ClinicSchedule.PATIENT_SELECTED_SLOT_MINUTES != 0) {
+            throw new IllegalArgumentException(
+                    "Choose a time in 30-minute increments."
+            );
+        }
+
+        LocalDateTime startAt = LocalDateTime.of(sessionDate, startTime);
+        int cutoffMinutes = ClinicSchedule.bookingCloseMinutes(consultationType);
+        if (!startAt.isAfter(LocalDateTime.now(clock).plusMinutes(cutoffMinutes))) {
+            throw new ConflictException(
+                    "Booking closes " + cutoffMinutes
+                            + " minutes before this session starts."
+            );
+        }
+        return startAt;
+    }
+
+    private boolean hasDailyCapacity(UUID doctorId, LocalDate sessionDate) {
+        return doctorSessionRepository.sumActiveMaxAppointmentsByDoctorAndDate(
+                doctorId,
+                sessionDate,
+                SessionStatus.CANCELLED,
+                null
+        ) < ClinicSchedule.MAX_APPOINTMENTS_PER_DAY;
+    }
+
+    private boolean hasAvailableRoom(
+            LocalDate sessionDate,
+            LocalTime startTime,
+            LocalTime endTime
+    ) {
+        return roomRepository.findByActiveTrue().stream()
+                .anyMatch(room -> !doctorSessionRepository
+                        .existsOverlappingRoomSession(
+                                room.getId(),
+                                sessionDate,
+                                startTime,
+                                endTime,
+                                SessionStatus.CANCELLED,
+                                NO_EXCLUDED_SESSION_ID
+                        ));
+    }
+
+    private Room findAvailableRoom(
+            LocalDate sessionDate,
+            LocalTime startTime,
+            LocalTime endTime
+    ) {
+        return roomRepository.findByActiveTrue().stream()
+                .sorted(Comparator.comparing(Room::getRoomNumber))
+                .filter(room -> !doctorSessionRepository
+                        .existsOverlappingRoomSession(
+                                room.getId(),
+                                sessionDate,
+                                startTime,
+                                endTime,
+                                SessionStatus.CANCELLED,
+                                NO_EXCLUDED_SESSION_ID
+                        ))
+                .findFirst()
+                .orElseThrow(() -> new ConflictException(
+                        "No physical room is available at the selected time."
+                ));
     }
 
     // Create a new doctor session.
@@ -549,12 +752,6 @@ public class DoctorSessionService {
                 toDate == null ? null : toDate.toString(),
                 query == null || query.isEmpty() ? null : query,
                 consultationType,
-                ClinicSchedule.MORNING_START,
-                ClinicSchedule.MORNING_END,
-                ClinicSchedule.EVENING_START,
-                ClinicSchedule.EVENING_END,
-                ClinicSchedule.MINUTES_PER_PATIENT,
-                ClinicSchedule.MAX_APPOINTMENTS_PER_SESSION,
                 ACTIVE_APPOINTMENT_STATUSES
         );
 
@@ -641,12 +838,6 @@ public class DoctorSessionService {
                 consultationType,
                 periodStart,
                 periodEnd,
-                ClinicSchedule.MORNING_START,
-                ClinicSchedule.MORNING_END,
-                ClinicSchedule.EVENING_START,
-                ClinicSchedule.EVENING_END,
-                ClinicSchedule.MINUTES_PER_PATIENT,
-                ClinicSchedule.MAX_APPOINTMENTS_PER_SESSION,
                 ACTIVE_APPOINTMENT_STATUSES,
                 pageable
         );
@@ -825,9 +1016,9 @@ public class DoctorSessionService {
             );
         }
 
-        if (!request.endTime().isAfter(request.startTime())) {
+        if (request.endTime().equals(request.startTime())) {
             throw new IllegalArgumentException(
-                    "Session end time must be after its start time."
+                    "Session start and end times must be different."
             );
         }
 
@@ -841,10 +1032,12 @@ public class DoctorSessionService {
             );
         }
 
-        if (request.minutesPerPatient() != ClinicSchedule.MINUTES_PER_PATIENT) {
+        if (request.minutesPerPatient() < ClinicSchedule.MIN_SLOT_MINUTES
+                || request.minutesPerPatient() > ClinicSchedule.MAX_SLOT_MINUTES) {
             throw new IllegalArgumentException(
-                    "Each patient must be allocated exactly "
-                            + ClinicSchedule.MINUTES_PER_PATIENT + " minutes."
+                    "Each patient must be allocated between "
+                            + ClinicSchedule.MIN_SLOT_MINUTES + " and "
+                            + ClinicSchedule.MAX_SLOT_MINUTES + " minutes."
             );
         }
 
@@ -852,6 +1045,9 @@ public class DoctorSessionService {
                 request.sessionDate(),
                 request.endTime()
         );
+        if (!request.endTime().isAfter(request.startTime())) {
+            sessionEnd = sessionEnd.plusDays(1);
+        }
 
         if (sessionEnd.isBefore(LocalDateTime.now(clock))) {
             throw new IllegalArgumentException(
@@ -865,25 +1061,6 @@ public class DoctorSessionService {
                     "Maximum appointments must be between 1 and "
                             + ClinicSchedule.MAX_APPOINTMENTS_PER_SESSION
                             + " per session."
-            );
-        }
-
-        /*
-         * The two published windows start at 07:00 and 13:00. A full 30-patient
-         * evening session can run past 15:00, but the hospital-day envelope
-         * stays open until 16:00. Validate the last five-minute estimate
-         * against that envelope rather than against the shorter booking window.
-         */
-        LocalTime lastEstimateStart = request.startTime().plusMinutes(
-                (long) (request.maxAppointments() - 1)
-                        * request.minutesPerPatient()
-        );
-
-        if (lastEstimateStart.plusMinutes(request.minutesPerPatient())
-                .isAfter(ClinicSchedule.END_TIME)) {
-            throw new IllegalArgumentException(
-                    "The hospital day is too short for the requested number "
-                            + "of appointments."
             );
         }
 
@@ -944,6 +1121,21 @@ public class DoctorSessionService {
             LocalTime endTime,
             UUID excludedSessionId
     ) {
+        LocalDateTime startAt = LocalDateTime.of(sessionDate, startTime);
+        LocalDateTime endAt = LocalDateTime.of(sessionDate, endTime);
+        if (!endTime.isAfter(startTime)) {
+            endAt = endAt.plusDays(1);
+        }
+        if (availabilityBlockRepository.existsActiveOverlap(
+                doctorId,
+                startAt,
+                endAt
+        )) {
+            throw new ConflictException(
+                    "The doctor is unavailable during this time."
+            );
+        }
+
         UUID excludedId = excludedSessionId != null
                 ? excludedSessionId
                 : NO_EXCLUDED_SESSION_ID;

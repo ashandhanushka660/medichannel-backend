@@ -22,6 +22,7 @@ import com.medichannel.config.TimeConfiguration;
 import com.medichannel.dto.admin.AdminAppointmentResponse;
 import com.medichannel.dto.appointment.AppointmentBookingRequest;
 import com.medichannel.dto.appointment.AppointmentResponse;
+import com.medichannel.dto.appointment.PreferredSlotBookingRequest;
 import com.medichannel.dto.appointment.WalkInBookingRequest;
 import com.medichannel.dto.common.PagedResponse;
 import com.medichannel.dto.doctor.DoctorAppointmentResponse;
@@ -34,7 +35,6 @@ import com.medichannel.entity.Patient;
 import com.medichannel.entity.Role;
 import com.medichannel.entity.User;
 import com.medichannel.enums.AppointmentStatus;
-import com.medichannel.enums.ConsultationPeriod;
 import com.medichannel.enums.ConsultationType;
 import com.medichannel.enums.NotificationType;
 import com.medichannel.enums.PaymentStatus;
@@ -83,6 +83,7 @@ public class AppointmentService {
     private final NotificationService notificationService;
     private final AppointmentAccessPolicy accessPolicy;
     private final SessionQueueService sessionQueueService;
+    private final DoctorSessionService doctorSessionService;
     private final AuditLogService auditLogService;
     private final Clock clock;
 
@@ -101,6 +102,7 @@ public class AppointmentService {
             NotificationService notificationService,
             AppointmentAccessPolicy accessPolicy,
             SessionQueueService sessionQueueService,
+            DoctorSessionService doctorSessionService,
             AuditLogService auditLogService,
             Clock clock
     ) {
@@ -115,6 +117,7 @@ public class AppointmentService {
         this.notificationService = notificationService;
         this.accessPolicy = accessPolicy;
         this.sessionQueueService = sessionQueueService;
+        this.doctorSessionService = doctorSessionService;
         this.auditLogService = auditLogService;
         this.clock = clock;
     }
@@ -128,13 +131,43 @@ public class AppointmentService {
         Patient patient = getEligiblePatient(authenticatedUserId);
 
         DoctorSession session = findBookableSession(request.sessionId(), true);
-        validateRequestedPeriod(session, request.period());
         AppointmentResponse response = createAppointment(session, patient, request.reason());
         auditLogService.log(
                 authenticatedUserId,
                 "CUSTOMER",
                 "APPOINTMENT_CREATED",
                 "Appointment " + response.appointmentId() + " created for session " + session.getId(),
+                null,
+                response.appointmentId()
+        );
+        return response;
+    }
+
+    @Transactional
+    public AppointmentResponse bookPreferredSlot(
+            UUID authenticatedUserId,
+            PreferredSlotBookingRequest request
+    ) {
+        Patient patient = getEligiblePatient(authenticatedUserId);
+        DoctorSession session = doctorSessionService.createPatientSelectedSession(
+                request.doctorId(),
+                request.sessionDate(),
+                request.startTime(),
+                request.consultationType()
+        );
+        AppointmentResponse response = createAppointment(
+                session,
+                patient,
+                request.reason()
+        );
+        auditLogService.log(
+                authenticatedUserId,
+                "CUSTOMER",
+                "PREFERRED_SLOT_APPOINTMENT_CREATED",
+                "Appointment " + response.appointmentId()
+                        + " created for doctor " + request.doctorId()
+                        + " at " + request.sessionDate()
+                        + " " + request.startTime(),
                 null,
                 response.appointmentId()
         );
@@ -203,27 +236,6 @@ public class AppointmentService {
 
         validateSessionCanBeBooked(session, enforcePublishedSchedule);
         return session;
-    }
-
-    /**
-     * The period chosen in the expanded booking panel must match the
-     * published window of the selected session. This prevents a client from
-     * issuing a number for one period against a session in another period.
-     */
-    private void validateRequestedPeriod(
-            DoctorSession session,
-            ConsultationPeriod requestedPeriod
-    ) {
-        ConsultationPeriod sessionPeriod =
-                ClinicSchedule.periodFor(session.getStartTime());
-
-        if (requestedPeriod == null || sessionPeriod == null
-                || requestedPeriod != sessionPeriod) {
-            throw new IllegalArgumentException(
-                    "The selected period does not match this session. "
-                            + "Morning is 07:00–11:00; Evening is 13:00–15:00."
-            );
-        }
     }
 
     private AppointmentResponse createAppointment(
@@ -1600,21 +1612,7 @@ public class AppointmentService {
 
         if (enforcePublishedSchedule && !ClinicSchedule.isBookableSession(session)) {
             throw new ConflictException(
-                    "This session is outside the published windows "
-                            + "(" + ClinicSchedule.allowedWindowLabel() + ") "
-                            + "or does not use a "
-                            + ClinicSchedule.MINUTES_PER_PATIENT
-                            + "-minute patient slot."
-            );
-        }
-
-        LocalTime nowTime = LocalTime.now(
-                clock.withZone(TimeConfiguration.APPLICATION_ZONE)
-        );
-        if (ClinicSchedule.isBreak(nowTime)) {
-            throw new ConflictException(
-                    "Appointment numbers are not issued during the "
-                            + "11:00–13:00 break. Please book outside the break."
+                    "This session has invalid appointment duration or capacity."
             );
         }
 

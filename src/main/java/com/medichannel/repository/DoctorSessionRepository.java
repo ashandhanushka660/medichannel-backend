@@ -69,9 +69,9 @@ public interface DoctorSessionRepository
             UUID userId
     );
 
-    // Publicly discoverable sessions must be open, in the future, inside the
-    // published clinic day with a 5–30 minute slot per patient, have remaining
-    // capacity, and belong to an available, eligible doctor.
+    // Publicly discoverable sessions must be open, in the future, use a
+    // supported patient duration and capacity, and belong to an available,
+    // eligible doctor.
     @Query("""
             SELECT s
             FROM DoctorSession s
@@ -117,12 +117,8 @@ public interface DoctorSessionRepository
                    WHERE a.session.id = s.id
                      AND a.status IN :activeStatuses)
                   < s.maxAppointments
-              AND (
-                    (s.startTime = :morningStart AND s.endTime = :morningEnd)
-                    OR (s.startTime = :afternoonStart AND s.endTime = :afternoonEnd)
-              )
-              AND s.minutesPerPatient = :minutesPerPatient
-              AND s.maxAppointments <= :maxAppointmentsPerSession
+              AND s.minutesPerPatient BETWEEN 5 AND 30
+              AND s.maxAppointments BETWEEN 1 AND 60
               AND d.available = true
               AND sp.active = true
               AND u.accountStatus = 'ACTIVE'
@@ -153,12 +149,6 @@ public interface DoctorSessionRepository
             @Param("toDate") String toDate,
             @Param("q") String q,
             @Param("consultationType") ConsultationType consultationType,
-            @Param("morningStart") LocalTime morningStart,
-            @Param("morningEnd") LocalTime morningEnd,
-            @Param("afternoonStart") LocalTime afternoonStart,
-            @Param("afternoonEnd") LocalTime afternoonEnd,
-            @Param("minutesPerPatient") int minutesPerPatient,
-            @Param("maxAppointmentsPerSession") int maxAppointmentsPerSession,
             @Param("activeStatuses") Collection<AppointmentStatus> activeStatuses
     );
 
@@ -208,12 +198,8 @@ public interface DoctorSessionRepository
                    WHERE a.session.id = s.id
                      AND a.status IN :activeStatuses)
                   < s.maxAppointments
-              AND (
-                    (s.startTime = :morningStart AND s.endTime = :morningEnd)
-                    OR (s.startTime = :afternoonStart AND s.endTime = :afternoonEnd)
-              )
-              AND s.minutesPerPatient = :minutesPerPatient
-              AND s.maxAppointments <= :maxAppointmentsPerSession
+              AND s.minutesPerPatient BETWEEN 5 AND 30
+              AND s.maxAppointments BETWEEN 1 AND 60
               AND d.available = true
               AND sp.active = true
               AND u.accountStatus = 'ACTIVE'
@@ -277,12 +263,8 @@ public interface DoctorSessionRepository
                    WHERE a.session.id = s.id
                      AND a.status IN :activeStatuses)
                   < s.maxAppointments
-              AND (
-                    (s.startTime = :morningStart AND s.endTime = :morningEnd)
-                    OR (s.startTime = :afternoonStart AND s.endTime = :afternoonEnd)
-              )
-              AND s.minutesPerPatient = :minutesPerPatient
-              AND s.maxAppointments <= :maxAppointmentsPerSession
+              AND s.minutesPerPatient BETWEEN 5 AND 30
+              AND s.maxAppointments BETWEEN 1 AND 60
               AND d.available = true
               AND sp.active = true
               AND u.accountStatus = 'ACTIVE'
@@ -317,12 +299,6 @@ public interface DoctorSessionRepository
             @Param("consultationType") ConsultationType consultationType,
             @Param("periodStart") LocalTime periodStart,
             @Param("periodEnd") LocalTime periodEnd,
-            @Param("morningStart") LocalTime morningStart,
-            @Param("morningEnd") LocalTime morningEnd,
-            @Param("afternoonStart") LocalTime afternoonStart,
-            @Param("afternoonEnd") LocalTime afternoonEnd,
-            @Param("minutesPerPatient") int minutesPerPatient,
-            @Param("maxAppointmentsPerSession") int maxAppointmentsPerSession,
             @Param("activeStatuses") Collection<AppointmentStatus> activeStatuses,
             Pageable pageable
     );
@@ -403,16 +379,27 @@ public interface DoctorSessionRepository
             Pageable pageable
     );
 
-    @Query("""
+    @Query(value = """
             SELECT COUNT(s) > 0
-            FROM DoctorSession s
-            WHERE s.doctor.id = :doctorId
-              AND s.sessionDate = :sessionDate
+            FROM doctor_sessions s
+            WHERE s.doctor_id = :doctorId
               AND s.status <> :excludedStatus
               AND s.id <> :excludedSessionId
-              AND s.startTime < :endTime
-              AND s.endTime > :startTime
-            """)
+              AND s.session_date BETWEEN :sessionDate - 1
+                  AND :sessionDate + 1
+              AND s.session_date + s.start_time
+                    < (:sessionDate + :endTime
+                        + CASE
+                            WHEN :endTime <= :startTime THEN INTERVAL '1 day'
+                            ELSE INTERVAL '0 day'
+                          END)
+              AND s.session_date + s.end_time
+                    + CASE
+                        WHEN s.end_time <= s.start_time
+                            THEN INTERVAL '1 day'
+                        ELSE INTERVAL '0 day'
+                      END > (:sessionDate + :startTime)
+            """, nativeQuery = true)
     boolean existsOverlappingDoctorSession(
             @Param("doctorId") UUID doctorId,
             @Param("sessionDate") LocalDate sessionDate,
@@ -422,16 +409,27 @@ public interface DoctorSessionRepository
             @Param("excludedSessionId") UUID excludedSessionId
     );
 
-    @Query("""
+    @Query(value = """
             SELECT COUNT(s) > 0
-            FROM DoctorSession s
-            WHERE s.room.id = :roomId
-              AND s.sessionDate = :sessionDate
+            FROM doctor_sessions s
+            WHERE s.room_id = :roomId
               AND s.status <> :excludedStatus
               AND s.id <> :excludedSessionId
-              AND s.startTime < :endTime
-              AND s.endTime > :startTime
-            """)
+              AND s.session_date BETWEEN :sessionDate - 1
+                  AND :sessionDate + 1
+              AND s.session_date + s.start_time
+                    < (:sessionDate + :endTime
+                        + CASE
+                            WHEN :endTime <= :startTime THEN INTERVAL '1 day'
+                            ELSE INTERVAL '0 day'
+                          END)
+              AND s.session_date + s.end_time
+                    + CASE
+                        WHEN s.end_time <= s.start_time
+                            THEN INTERVAL '1 day'
+                        ELSE INTERVAL '0 day'
+                      END > (:sessionDate + :startTime)
+            """, nativeQuery = true)
     boolean existsOverlappingRoomSession(
             @Param("roomId") UUID roomId,
             @Param("sessionDate") LocalDate sessionDate,
@@ -439,5 +437,29 @@ public interface DoctorSessionRepository
             @Param("endTime") LocalTime endTime,
             @Param("excludedStatus") SessionStatus excludedStatus,
             @Param("excludedSessionId") UUID excludedSessionId
+    );
+
+    @Query(value = """
+            SELECT EXISTS (
+                SELECT 1
+                FROM doctor_sessions session
+                WHERE session.doctor_id = :doctorId
+                  AND session.status <> :cancelledStatus
+                  AND session.session_date BETWEEN CAST(:startAt AS date) - 1
+                      AND CAST(:endAt AS date)
+                  AND session.session_date + session.start_time < :endAt
+                  AND session.session_date + session.end_time
+                        + CASE
+                            WHEN session.end_time <= session.start_time
+                                THEN INTERVAL '1 day'
+                            ELSE INTERVAL '0 day'
+                          END > :startAt
+            )
+            """, nativeQuery = true)
+    boolean existsOverlappingSession(
+            @Param("doctorId") UUID doctorId,
+            @Param("startAt") java.time.LocalDateTime startAt,
+            @Param("endAt") java.time.LocalDateTime endAt,
+            @Param("cancelledStatus") String cancelledStatus
     );
 }

@@ -7,31 +7,26 @@ import com.medichannel.enums.ConsultationType;
 import com.medichannel.enums.ConsultationPeriod;
 
 /**
- * The hospital's published consultation schedule. This is the single source
- * of truth shared by session creation, patient booking and the public doctor
- * directory: only the two daily windows below are bookable.
- *
- * The 07:00-16:00 envelope remains as the hospital-day display value. The
- * 11:00-13:00 lunch break between the sessions is not itself bookable and
- * never issues appointment numbers.
+ * Shared session limits and booking cutoffs. Sessions may be scheduled at any
+ * time; managers control doctor availability with date/time blocks.
  */
 public final class ClinicSchedule {
 
+    // Legacy values retained for demo roster data; they are not booking limits.
     public static final LocalTime MORNING_START = LocalTime.of(7, 0);
     public static final LocalTime MORNING_END = LocalTime.of(11, 0);
     public static final LocalTime EVENING_START = LocalTime.of(13, 0);
     public static final LocalTime EVENING_END = LocalTime.of(15, 0);
 
-    // Hospital-day envelope shown in the public directory.
-    public static final LocalTime START_TIME = MORNING_START;
-    public static final LocalTime END_TIME = LocalTime.of(16, 0);
-    public static final int HOURS = 8;
-
     public static final int MIN_SLOT_MINUTES = 5;
-    public static final int MAX_SLOT_MINUTES = 5;
-    public static final int MINUTES_PER_PATIENT = 5;
-    public static final int MAX_APPOINTMENTS_PER_SESSION = 30;
+    public static final int MAX_SLOT_MINUTES = 30;
+    public static final int MINUTES_PER_PATIENT = 30;
+    public static final int MAX_APPOINTMENTS_PER_SESSION = 60;
     public static final int MAX_APPOINTMENTS_PER_DAY = 60;
+    public static final int PATIENT_SELECTED_SLOT_MINUTES = 30;
+    public static final LocalTime START_TIME = LocalTime.MIDNIGHT;
+    public static final LocalTime END_TIME = LocalTime.MAX;
+    public static final int HOURS = 24;
 
     // BR-06: physical booking closes 60 minutes before the session starts,
     // online booking closes 30 minutes before the session starts.
@@ -62,68 +57,57 @@ public final class ClinicSchedule {
     }
 
     public static boolean isAllowedWindow(LocalTime start, LocalTime end) {
-        return (MORNING_START.equals(start) && MORNING_END.equals(end))
-                || (EVENING_START.equals(start)
-                        && EVENING_END.equals(end));
+        return start != null && end != null && !start.equals(end);
     }
 
     public static String allowedWindowLabel() {
-        return "07:00–11:00 or 13:00–15:00";
+        return "any time of day";
     }
 
     /**
-     * End of the period filter value sent by the API. The two published
-     * sessions have their own ends; an unknown value keeps the old hourly
-     * behaviour so bad input cannot widen the results.
+     * End of the hourly period filter value sent by older clients.
      */
     public static LocalTime periodEnd(LocalTime period) {
         if (period == null) {
             return LocalTime.of(23, 59, 59);
         }
-        if (MORNING_START.equals(period)) {
-            return MORNING_END;
-        }
-        if (EVENING_START.equals(period)) {
-            return EVENING_END;
-        }
         return period.plusHours(1);
     }
 
     /**
-     * The published period for a session start. Only the two exact start
-     * times are valid; null means the session is outside the roster.
+     * Legacy clinic-period helper retained for old appointment clients.
      */
     public static ConsultationPeriod periodFor(LocalTime start) {
-        if (MORNING_START.equals(start)) {
-            return ConsultationPeriod.MORNING;
-        }
-        if (EVENING_START.equals(start)) {
-            return ConsultationPeriod.EVENING;
-        }
-        return null;
+        if (start == null) return null;
+        return start.isBefore(LocalTime.NOON)
+                ? ConsultationPeriod.MORNING
+                : ConsultationPeriod.EVENING;
     }
 
     /**
-     * No appointment number is issued while the clinic is on its lunch break.
-     * The boundary is inclusive at 11:00 and exclusive at 13:00.
+     * Legacy break helper; the 24/7 schedule has no fixed clinic break.
      */
     public static boolean isBreak(LocalTime now) {
-        return now != null
-                && !now.isBefore(MORNING_END)
-                && now.isBefore(EVENING_START);
+        return false;
     }
 
     /**
-     * A session is congruent with the published schedule only when it is one
-     * of the two exact windows, uses a five-minute patient slot, and never
-     * publishes more than 30 places. Two such sessions give the doctor a
-     * 60-patient day.
+     * A valid bookable session has a real same-day or overnight interval,
+     * a supported appointment duration, and no more than 60 places.
      */
     public static boolean isBookableSession(DoctorSession session) {
         return session != null
                 && isAllowedWindow(session.getStartTime(), session.getEndTime())
-                && session.getMinutesPerPatient() == MINUTES_PER_PATIENT
+                && session.getMinutesPerPatient() >= MIN_SLOT_MINUTES
+                && session.getMinutesPerPatient() <= MAX_SLOT_MINUTES
                 && session.getMaxAppointments() >= 1
                 && session.getMaxAppointments() <= MAX_APPOINTMENTS_PER_SESSION;
+    }
+
+    public static LocalTime sessionEndTime(
+            LocalTime start,
+            int durationMinutes
+    ) {
+        return start.plusMinutes(durationMinutes);
     }
 }

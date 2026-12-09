@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.*;
 import com.medichannel.dto.appointment.AppointmentBookingRequest;
 import com.medichannel.dto.appointment.AppointmentDelayRequest;
 import com.medichannel.dto.appointment.AppointmentResponse;
+import com.medichannel.dto.appointment.PreferredSlotBookingRequest;
 import com.medichannel.dto.appointment.CancelAppointmentRequest;
 import com.medichannel.dto.common.PagedResponse;
 import com.medichannel.service.AppointmentService;
@@ -44,6 +45,19 @@ public class AppointmentController {
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .body(response);
+    }
+
+    @PostMapping("/preferred-slot")
+    public ResponseEntity<AppointmentResponse> bookPreferredSlot(
+            @AuthenticationPrincipal Jwt jwt,
+            @Valid @RequestBody PreferredSlotBookingRequest request
+    ) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(
+                appointmentService.bookPreferredSlot(
+                        UUID.fromString(jwt.getSubject()),
+                        request
+                )
+        );
     }
 
     @GetMapping("/me")

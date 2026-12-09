@@ -50,6 +50,7 @@ import com.medichannel.enums.SessionStatus;
 import com.medichannel.exception.GlobalExceptionHandler;
 import com.medichannel.repository.AppointmentRepository;
 import com.medichannel.repository.AppointmentRepository.SessionActiveCount;
+import com.medichannel.repository.DoctorAvailabilityBlockRepository;
 import com.medichannel.repository.DoctorRepository;
 import com.medichannel.repository.DoctorSessionRepository;
 import com.medichannel.repository.RoomRepository;
@@ -95,6 +96,7 @@ public class SessionSearchPaginationUnitTests {
                 doctorRepository,
                 roomRepository,
                 appointmentRepository,
+                mock(DoctorAvailabilityBlockRepository.class),
                 sessionQueueService,
                 auditLogService,
                 notificationService,
@@ -187,8 +189,8 @@ public class SessionSearchPaginationUnitTests {
         Page<DoctorSession> page = new PageImpl<>(List.of(s1), PageRequest.of(0, 12), 25);
         when(doctorSessionRepository.findPublicOpenSessionsPage(
                 eq(SessionStatus.OPEN), any(), any(), any(), any(),
-                isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any(),
-                any(), any(), any(), any(), eq(5), eq(30), any(), any(Pageable.class)
+                isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(),
+                any(), any(), any(), any(Pageable.class)
         )).thenReturn(page);
         SessionActiveCount activeCount = mock(SessionActiveCount.class);
         when(activeCount.getSessionId()).thenReturn(s1.getId());
@@ -213,8 +215,8 @@ public class SessionSearchPaginationUnitTests {
         Page<DoctorSession> empty = new PageImpl<>(List.of(), PageRequest.of(2, 6), 14);
         when(doctorSessionRepository.findPublicOpenSessionsPage(
                 any(), any(), any(), any(), any(),
-                any(), any(), any(), any(), any(), any(), any(), any(), any(),
-                any(), any(), any(), any(), eq(5), eq(30), any(), any(Pageable.class)
+                any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(Pageable.class)
         )).thenReturn(empty);
 
         PagedResponse<DoctorSessionResponse> res = doctorSessionService.searchPublicSessions(
@@ -270,14 +272,14 @@ public class SessionSearchPaginationUnitTests {
 
         when(doctorSessionRepository.findPublicOpenSessionsPage(
                 any(), any(), any(), any(), any(),
-                any(), any(), any(), any(), any(), any(), any(), any(), any(),
-                any(), any(), any(), any(), eq(5), eq(30), any(), eq(PageRequest.of(0, 1))
+                any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), eq(PageRequest.of(0, 1))
         )).thenReturn(new PageImpl<>(List.of(s1), PageRequest.of(0, 1), 2));
 
         when(doctorSessionRepository.findPublicOpenSessionsPage(
                 any(), any(), any(), any(), any(),
-                any(), any(), any(), any(), any(), any(), any(), any(), any(),
-                any(), any(), any(), any(), eq(5), eq(30), any(), eq(PageRequest.of(1, 1))
+                any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), eq(PageRequest.of(1, 1))
         )).thenReturn(new PageImpl<>(List.of(s2), PageRequest.of(1, 1), 2));
 
         PagedResponse<DoctorSessionResponse> p0 = doctorSessionService.searchPublicSessions(
@@ -297,8 +299,8 @@ public class SessionSearchPaginationUnitTests {
     void testBeyondFinalAndEmpty() {
         when(doctorSessionRepository.findPublicOpenSessionsPage(
                 any(), any(), any(), any(), any(),
-                any(), any(), any(), any(), any(), any(), any(), any(), any(),
-                any(), any(), any(), any(), eq(5), eq(30), any(), any(Pageable.class)
+                any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(Pageable.class)
         )).thenReturn(new PageImpl<>(List.of(), PageRequest.of(5, 12), 0));
 
         PagedResponse<DoctorSessionResponse> res = doctorSessionService.searchPublicSessions(
@@ -319,8 +321,8 @@ public class SessionSearchPaginationUnitTests {
 
         when(doctorSessionRepository.findPublicOpenSessionsPage(
                 any(), any(), any(), any(), any(),
-                any(), any(), any(), any(), any(), any(), any(), any(), any(),
-                any(), any(), any(), any(), eq(5), eq(30), any(), any(Pageable.class)
+                any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(Pageable.class)
         )).thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 12), 0));
 
         doctorSessionService.searchPublicSessions(
@@ -345,11 +347,11 @@ public class SessionSearchPaginationUnitTests {
                 eq(ConsultationType.ONLINE),
                 periodStartCaptor.capture(),
                 periodEndCaptor.capture(),
-                any(), any(), any(), any(), eq(5), eq(30), any(), eq(PageRequest.of(0, 12))
+                any(), eq(PageRequest.of(0, 12))
         );
 
         assertThat(periodStartCaptor.getValue()).isEqualTo(ClinicSchedule.EVENING_START);
-        assertThat(periodEndCaptor.getValue()).isEqualTo(ClinicSchedule.EVENING_END);
+        assertThat(periodEndCaptor.getValue()).isEqualTo(ClinicSchedule.EVENING_START.plusHours(1));
     }
 
     @Test
@@ -379,8 +381,8 @@ public class SessionSearchPaginationUnitTests {
         );
         when(doctorSessionRepository.findPublicOpenSessionsPage(
                 any(), any(), any(), any(), any(),
-                any(), any(), any(), any(), any(), any(), any(), any(), any(),
-                any(), any(), any(), any(), eq(5), eq(30), any(), any(Pageable.class)
+                any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(Pageable.class)
         )).thenReturn(new PageImpl<>(List.of(s1), PageRequest.of(0, 12), 1));
 
         String json = mockMvc.perform(get("/api/v1/sessions/search"))
@@ -399,7 +401,7 @@ public class SessionSearchPaginationUnitTests {
         when(doctorSessionRepository.findPublicOpenSessions(
                 any(), any(), any(), any(), any(),
                 any(), any(), any(), any(), any(), any(), any(),
-                any(), any(), any(), any(), eq(5), eq(30), any()
+                any()
         )).thenReturn(List.of());
 
         mockMvc.perform(get("/api/v1/sessions"))

@@ -460,12 +460,6 @@ class PatientBookingCongruenceIntegrationTests {
                 null,
                 null,
                 null,
-                ClinicSchedule.MORNING_START,
-                ClinicSchedule.MORNING_END,
-                ClinicSchedule.EVENING_START,
-                ClinicSchedule.EVENING_END,
-                ClinicSchedule.MINUTES_PER_PATIENT,
-                ClinicSchedule.MAX_APPOINTMENTS_PER_SESSION,
                 List.of(
                         AppointmentStatus.BOOKED,
                         AppointmentStatus.ARRIVED,
