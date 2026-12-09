@@ -469,7 +469,9 @@ public class Appointment {
                         "Physical consultations require reception arrival before they can start."
                 );
             }
-        } else if (status != AppointmentStatus.BOOKED) {
+        } else if (status != AppointmentStatus.BOOKED
+                && status != AppointmentStatus.CHECKED_IN
+                && status != AppointmentStatus.ARRIVED) {
             throw new IllegalStateException(
                 "Appointment cannot enter consultation from its current status."
             );
@@ -479,6 +481,11 @@ public class Appointment {
             throw new IllegalArgumentException(
                 "Consultation start time is required."
             );
+        }
+
+        if (!physical && status == AppointmentStatus.CHECKED_IN) {
+            // Preserve timestamps for pre-reception online check-ins.
+            this.arrivedAt = startTime;
         }
 
         this.consultationStartedAt = startTime;
@@ -511,7 +518,8 @@ public class Appointment {
 
     public void markNoShow() {
         if (status != AppointmentStatus.BOOKED
-                && status != AppointmentStatus.CHECKED_IN) {
+                && status != AppointmentStatus.CHECKED_IN
+                && status != AppointmentStatus.ARRIVED) {
             throw new IllegalStateException(
                 "This appointment cannot be marked as a no-show."
             );

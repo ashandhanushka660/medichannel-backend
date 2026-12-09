@@ -356,6 +356,96 @@ class ConsultationLifecyclePostgresIntegrationTests {
     }
 
     @Test
+    void completeAndAdvanceStartsAnAcceptedPaidOnlineBooking()
+            throws Exception {
+
+        TestFixture fixture = createFixture();
+
+        String currentId = bookAppointment(
+                fixture.sessionId(),
+                fixture.patientUserId()
+        );
+        Doctor doctor = doctorRepository.findById(fixture.doctorId())
+                .orElseThrow();
+        LocalDate onlineDate = LocalDate.now(
+                ZoneId.of("Asia/Colombo")
+        ).plusDays(32);
+        DoctorSession onlineSession = new DoctorSession(
+                doctor,
+                null,
+                onlineDate,
+                ClinicSchedule.MORNING_START,
+                ClinicSchedule.MORNING_END,
+                ConsultationType.ONLINE,
+                4
+        );
+        onlineSession.updateSchedulingDetails(
+                ClinicSchedule.MINUTES_PER_PATIENT,
+                new BigDecimal("1500.00")
+        );
+        onlineSession.open();
+        onlineSession = doctorSessionRepository.saveAndFlush(onlineSession);
+
+        String onlineAppointmentId = bookAppointment(
+                onlineSession.getId(),
+                fixture.secondPatientUserId()
+        );
+
+        acceptAppointment(currentId, fixture.doctorUserId());
+        acceptAppointment(onlineAppointmentId, fixture.doctorUserId());
+        recordPayment(currentId, fixture.patientUserId());
+        recordPayment(onlineAppointmentId, fixture.secondPatientUserId());
+        receptionArrive(currentId, fixture.adminUserId());
+        startConsultation(currentId, fixture.doctorUserId());
+
+        mockMvc.perform(
+                patch(DOCTOR_URL + "/" + currentId + "/complete-and-advance")
+                        .with(doctorJwt(fixture.doctorUserId()))
+        )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.next.appointmentId")
+                        .value(onlineAppointmentId))
+                .andExpect(jsonPath("$.next.status")
+                        .value("IN_CONSULTATION"))
+                .andExpect(jsonPath("$.paymentRequired").value(false));
+
+        java.util.Map<String, Object> onlineRow = jdbcTemplate.queryForMap(
+                """
+                SELECT status, arrived_at, consultation_started_at
+                FROM appointments
+                WHERE id = ?
+                """,
+                UUID.fromString(onlineAppointmentId)
+        );
+
+        assertThat(onlineRow.get("status")).isEqualTo("IN_CONSULTATION");
+        assertThat(onlineRow.get("arrived_at")).isNull();
+        assertThat(onlineRow.get("consultation_started_at")).isNotNull();
+    }
+
+    @Test
+    void doctorCanMarkReceptionArrivedAppointmentAsNoShow()
+            throws Exception {
+
+        TestFixture fixture = createFixture();
+        String appointmentId = bookAppointment(
+                fixture.sessionId(),
+                fixture.patientUserId()
+        );
+
+        acceptAppointment(appointmentId, fixture.doctorUserId());
+        recordPayment(appointmentId, fixture.patientUserId());
+        receptionArrive(appointmentId, fixture.adminUserId());
+
+        mockMvc.perform(
+                patch(DOCTOR_URL + "/" + appointmentId + "/no-show")
+                        .with(doctorJwt(fixture.doctorUserId()))
+        )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("NO_SHOW"));
+    }
+
+    @Test
     void completeAndAdvanceFollowsChronologicalSessionDateBeforeLaterSession()
             throws Exception {
 
@@ -511,7 +601,7 @@ class ConsultationLifecyclePostgresIntegrationTests {
         receptionArrive(nextId, fixture.adminUserId());
         startConsultation(currentId, fixture.doctorUserId());
 
-        // Simulate an outstanding bill after check-in. Payment is always
+        // Simulate an outstanding bill after reception arrival. Payment is always
         // re-checked at the moment the doctor advances the queue.
         entityManager.flush();
         jdbcTemplate.update(
@@ -521,7 +611,7 @@ class ConsultationLifecyclePostgresIntegrationTests {
                 UUID.fromString(nextId)
         );
         // The direct SQL update bypasses the JPA persistence context, which
-        // still holds the row as PAID from the check-in call above.
+        // still holds the row as PAID from the reception arrival above.
         entityManager.clear();
 
         String responseBody = mockMvc.perform(
@@ -548,7 +638,7 @@ class ConsultationLifecyclePostgresIntegrationTests {
         );
 
         assertThat(nextRow.get("status")).isEqualTo("ARRIVED");
-        assertThat(nextRow.get("arrived_at")).isNull();
+        assertThat(nextRow.get("arrived_at")).isNotNull();
         assertThat(nextRow.get("consultation_started_at")).isNull();
 
         assertThat(notificationRepository
@@ -598,7 +688,7 @@ class ConsultationLifecyclePostgresIntegrationTests {
 
         assertThat(currentRow.get("status")).isEqualTo("IN_CONSULTATION");
         assertThat(nextRow.get("status")).isEqualTo("ARRIVED");
-        assertThat(nextRow.get("arrived_at")).isNull();
+        assertThat(nextRow.get("arrived_at")).isNotNull();
     }
 
     @Test
@@ -628,6 +718,10 @@ class ConsultationLifecyclePostgresIntegrationTests {
         mockMvc.perform(
                 patch(APPOINTMENTS_URL + "/" + paidAppointmentId + "/cancel")
                         .with(customerJwt(fixture.patientUserId()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"reason": "Changed my mind"}
+                                """)
         )
                 .andExpect(status().isConflict());
 
@@ -1117,6 +1211,13 @@ class ConsultationLifecyclePostgresIntegrationTests {
 
         acceptAppointment(appointmentId, fixture.doctorUserId());
         recordPayment(appointmentId, fixture.patientUserId());
+
+        mockMvc.perform(
+                patch(NOTIFICATIONS_URL + "/read-all")
+                        .with(customerJwt(fixture.patientUserId()))
+        )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.unreadCount").value(0));
 
         // Reception arrival produces another unread notification for the
         // patient, which can then be cleared in bulk.

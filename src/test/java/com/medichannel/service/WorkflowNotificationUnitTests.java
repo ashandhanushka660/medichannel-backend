@@ -346,6 +346,18 @@ class WorkflowNotificationUnitTests {
     }
 
     @Test
+    void consultationStartAcceptsLegacyOnlineCheckInStatus() {
+        when(appointment.getStatus()).thenReturn(AppointmentStatus.CHECKED_IN);
+        when(appointment.getAcceptanceStatus()).thenReturn("ACCEPTED");
+        when(appointment.getPaymentStatus()).thenReturn(PaymentStatus.PAID);
+        when(appointmentRepository.saveAndFlush(appointment)).thenReturn(appointment);
+
+        appointmentService.startConsultation(doctorUserId, appointmentId);
+
+        verify(appointment).startConsultation(FIXED_NOW);
+    }
+
+    @Test
     void duplicateTransitionAndDuplicateCreateOnceAreRejectedOrSuppressed() {
         when(appointment.getAcceptanceStatus()).thenReturn("ACCEPTED");
         assertThrows(

@@ -1034,7 +1034,10 @@ public class AppointmentService {
             );
         }
 
-        if (!physical && appointment.getStatus() != AppointmentStatus.BOOKED) {
+        if (!physical
+                && appointment.getStatus() != AppointmentStatus.BOOKED
+                && appointment.getStatus() != AppointmentStatus.CHECKED_IN
+                && appointment.getStatus() != AppointmentStatus.ARRIVED) {
             throw new ConflictException(
                     "The consultation cannot be started from its current status."
             );
@@ -1184,6 +1187,7 @@ public class AppointmentService {
         );
 
         if (appointment.getStatus() != AppointmentStatus.BOOKED
+                && appointment.getStatus() != AppointmentStatus.CHECKED_IN
                 && appointment.getStatus() != AppointmentStatus.ARRIVED) {
             throw new ConflictException(
                     "This appointment cannot be marked as a no-show."
@@ -1277,14 +1281,19 @@ public class AppointmentService {
         DoctorAppointmentResponse nextResponse = null;
         boolean paymentRequired = false;
 
-        // One chronological doctor-wide queue: earlier session dates,
-        // earlier start times, then ascending appointment numbers. The first
-        // waiting patient is authoritative; a later patient never jumps
-        // ahead just because they are paid or belong to another session.
+        // Physical patients wait for reception arrival; online patients wait
+        // booked. The repository applies both rules in one chronological queue.
         List<Appointment> waiting = appointmentRepository
                 .findNextWaitingByDoctorUserId(
                         doctorUserId,
-                        List.of(AppointmentStatus.ARRIVED),
+                        ConsultationType.PHYSICAL,
+                        AppointmentStatus.ARRIVED,
+                        ConsultationType.ONLINE,
+                        List.of(
+                                AppointmentStatus.BOOKED,
+                                AppointmentStatus.CHECKED_IN,
+                                AppointmentStatus.ARRIVED
+                        ),
                         List.of(
                                 SessionStatus.OPEN,
                                 SessionStatus.IN_PROGRESS
