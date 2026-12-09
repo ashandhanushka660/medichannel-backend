@@ -32,14 +32,14 @@ Flyway so the new migrations are applied and schema-validated.
 
 ## 2. What the new tests prove
 
-### `ConsultationLifecyclePostgresIntegrationTests` — 8 tests
+### `ConsultationLifecyclePostgresIntegrationTests` — 13 tests
 
 1. **Full lifecycle**
-   Book → check-in (`ARRIVED`) → start blocked before payment → simulated card
-   payment → start (`IN_CONSULTATION`) → complete (`COMPLETED`).
+   Book → reception arrival (`ARRIVED`) → start blocked before payment →
+   simulated card payment → start (`IN_CONSULTATION`) → complete (`COMPLETED`).
    Asserts persisted status, payment status, all lifecycle timestamps, payment
    history, patient/doctor payment endpoints, and notification types. Repeated
-   `arrive`/`start`/`complete`/`no-show` calls after completion return `409`
+   repeated `start`/`complete`/`no-show` calls after completion return `409`
    (not `500`).
 2. **Duplicate and terminal payments**
    Second payment on a paid appointment → `409`. Payment on a cancelled
@@ -61,7 +61,7 @@ Flyway so the new migrations are applied and schema-validated.
    `ConsultationAccessService` grants access only to the two participants.
 6. **Notifications**
    Booking creates one unread notification; unread count; another user cannot
-   mark it read (`404`); owner can; doctor arrival creates a new unread item;
+   mark it read (`404`); owner can; reception arrival creates a new unread item;
    mark-all-read clears it.
 7. **Doctor portal restrictions**
    Customer/admin → `403` on `/api/v1/doctor/**`; doctor profile succeeds;

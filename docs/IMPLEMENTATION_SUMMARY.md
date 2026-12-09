@@ -85,7 +85,7 @@ comment ≤ 1000 characters, indexes for doctor and patient histories.
 
 | Service | Responsibility |
 |---|---|
-| `AppointmentService` | Booking, patient history, cancellation/check-in, doctor portal transitions, admin oversight, notifications |
+| `AppointmentService` | Booking, patient history, cancellation, reception arrival, doctor portal transitions, admin oversight, notifications |
 | `AppointmentAccessPolicy` | Single source of truth for patient-owner / assigned-doctor / staff / chat-participant rules |
 | `PaymentService` | Simulated payment recording, duplicate/terminal-state protection, history |
 | `ConsultationSummaryService` | Encrypt/decrypt clinical text, completion gate, one-per-appointment, role read rules |
@@ -119,7 +119,8 @@ through the API.
 | `POST /api/v1/auth/register`, `POST /api/v1/auth/login` | Public |
 | `GET /actuator/health`, `GET /ws` | Public |
 | `/api/v1/patients/me` | CUSTOMER |
-| `/api/v1/appointments` (book, me, detail, cancel, check-in) | CUSTOMER |
+| `/api/v1/appointments` (book, me, detail, cancel) | CUSTOMER |
+| `/api/v1/admin/appointments/*/arrive` | ADMIN, MANAGER |
 | `POST /api/v1/appointments/*/payments` | CUSTOMER, ADMIN, MANAGER |
 | `GET /api/v1/appointments/*/payments`, `*/summary`, `*/chat/messages` | Authenticated (service enforces ownership) |
 | `POST/PUT /api/v1/appointments/*/summary` | DOCTOR |

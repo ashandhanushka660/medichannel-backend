@@ -160,7 +160,24 @@ class ConsultationLifecyclePostgresIntegrationTests {
         mockMvc.perform(
                 patch(APPOINTMENTS_URL + "/" + appointmentId + "/check-in")
                         .with(customerJwt(fixture.patientUserId()))
+        ).andExpect(status().isNotFound());
+
+        mockMvc.perform(
+                patch(DOCTOR_URL + "/" + appointmentId + "/arrive")
+                        .with(doctorJwt(fixture.doctorUserId()))
+        ).andExpect(status().isNotFound());
+
+        mockMvc.perform(
+                patch("/api/v1/admin/appointments/"
+                        + appointmentId + "/arrive")
+                        .with(adminJwt(fixture.adminUserId()))
         ).andExpect(status().isConflict());
+
+        mockMvc.perform(
+                patch(DOCTOR_URL + "/" + appointmentId + "/start")
+                        .with(doctorJwt(fixture.doctorUserId()))
+        )
+                .andExpect(status().isConflict());
 
         // 3. The patient records a simulated card payment.
         mockMvc.perform(
@@ -182,26 +199,9 @@ class ConsultationLifecyclePostgresIntegrationTests {
                 .andExpect(jsonPath("$.paidAt").isNotEmpty());
 
         mockMvc.perform(
-                patch(DOCTOR_URL + "/" + appointmentId + "/arrive")
-                        .with(doctorJwt(fixture.doctorUserId()))
-        ).andExpect(status().isConflict());
-
-        mockMvc.perform(
-                patch(APPOINTMENTS_URL + "/" + appointmentId + "/check-in")
-                        .with(customerJwt(fixture.patientUserId()))
-        )
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("CHECKED_IN"))
-                .andExpect(jsonPath("$.checkedInAt").isNotEmpty());
-
-        mockMvc.perform(
-                patch(DOCTOR_URL + "/" + appointmentId + "/start")
-                        .with(doctorJwt(fixture.doctorUserId()))
-        ).andExpect(status().isConflict());
-
-        mockMvc.perform(
-                patch(DOCTOR_URL + "/" + appointmentId + "/arrive")
-                        .with(doctorJwt(fixture.doctorUserId()))
+                patch("/api/v1/admin/appointments/"
+                        + appointmentId + "/arrive")
+                        .with(adminJwt(fixture.adminUserId()))
         )
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ARRIVED"))
@@ -237,7 +237,7 @@ class ConsultationLifecyclePostgresIntegrationTests {
 
         assertThat(row.get("status")).isEqualTo("COMPLETED");
         assertThat(row.get("payment_status")).isEqualTo("PAID");
-        assertThat(row.get("checked_in_at")).isNotNull();
+        assertThat(row.get("checked_in_at")).isNull();
         assertThat(row.get("arrived_at")).isNotNull();
         assertThat(row.get("consultation_started_at")).isNotNull();
         assertThat(row.get("consultation_completed_at")).isNotNull();
@@ -245,7 +245,7 @@ class ConsultationLifecyclePostgresIntegrationTests {
         // Invalid repeated transitions are rejected as conflicts, not
         // as server errors.
         for (String action : java.util.List.of(
-                "arrive", "start", "complete", "no-show"
+                "start", "complete", "no-show"
         )) {
             mockMvc.perform(
                     patch(DOCTOR_URL + "/" + appointmentId + "/" + action)
@@ -296,7 +296,7 @@ class ConsultationLifecyclePostgresIntegrationTests {
     }
 
     @Test
-    void completeAndAdvanceAutoArrivesPaidCheckedInPatient()
+    void completeAndAdvanceStartsTheNextReceptionArrivedPatient()
             throws Exception {
 
         TestFixture fixture = createFixture();
@@ -314,9 +314,8 @@ class ConsultationLifecyclePostgresIntegrationTests {
         acceptAppointment(nextId, fixture.doctorUserId());
         recordPayment(currentId, fixture.patientUserId());
         recordPayment(nextId, fixture.secondPatientUserId());
-        checkIn(currentId, fixture.patientUserId());
-        checkIn(nextId, fixture.secondPatientUserId());
-        markArrived(currentId, fixture.doctorUserId());
+        receptionArrive(currentId, fixture.adminUserId());
+        receptionArrive(nextId, fixture.adminUserId());
         startConsultation(currentId, fixture.doctorUserId());
 
         mockMvc.perform(
@@ -383,10 +382,9 @@ class ConsultationLifecyclePostgresIntegrationTests {
         recordPayment(currentId, fixture.patientUserId());
         recordPayment(futureId, fixture.patientUserId());
         recordPayment(earlierSessionNextId, fixture.secondPatientUserId());
-        checkIn(currentId, fixture.patientUserId());
-        checkIn(futureId, fixture.patientUserId());
-        checkIn(earlierSessionNextId, fixture.secondPatientUserId());
-        markArrived(currentId, fixture.doctorUserId());
+        receptionArrive(currentId, fixture.adminUserId());
+        receptionArrive(futureId, fixture.adminUserId());
+        receptionArrive(earlierSessionNextId, fixture.adminUserId());
         startConsultation(currentId, fixture.doctorUserId());
 
         mockMvc.perform(
@@ -412,8 +410,8 @@ class ConsultationLifecyclePostgresIntegrationTests {
                 UUID.fromString(futureId)
         );
 
-        assertThat(futureRow.get("status")).isEqualTo("CHECKED_IN");
-        assertThat(futureRow.get("arrived_at")).isNull();
+        assertThat(futureRow.get("status")).isEqualTo("ARRIVED");
+        assertThat(futureRow.get("arrived_at")).isNotNull();
         assertThat(futureRow.get("consultation_started_at")).isNull();
     }
 
@@ -442,11 +440,11 @@ class ConsultationLifecyclePostgresIntegrationTests {
         recordPayment(currentId, fixture.patientUserId());
         recordPayment(unpaidNextId, fixture.secondPatientUserId());
         recordPayment(paidLaterId, fixture.thirdPatientUserId());
-        checkIn(currentId, fixture.patientUserId());
-        checkIn(unpaidNextId, fixture.secondPatientUserId());
-        checkIn(paidLaterId, fixture.thirdPatientUserId());
+        receptionArrive(currentId, fixture.adminUserId());
+        receptionArrive(unpaidNextId, fixture.adminUserId());
+        receptionArrive(paidLaterId, fixture.adminUserId());
 
-        // Check-in requires payment. Simulate an outstanding bill appearing
+        // Reception arrival requires payment. Simulate an outstanding bill appearing
         // afterwards so the doctor cannot skip this lower-number patient.
         entityManager.flush();
         jdbcTemplate.update(
@@ -457,7 +455,6 @@ class ConsultationLifecyclePostgresIntegrationTests {
         );
         entityManager.clear();
 
-        markArrived(currentId, fixture.doctorUserId());
         startConsultation(currentId, fixture.doctorUserId());
 
         mockMvc.perform(
@@ -479,7 +476,7 @@ class ConsultationLifecyclePostgresIntegrationTests {
                     UUID.fromString(id)
             );
 
-            assertThat(row.get("status")).isEqualTo("CHECKED_IN");
+            assertThat(row.get("status")).isEqualTo("ARRIVED");
             assertThat(row.get("consultation_started_at")).isNull();
         }
 
@@ -510,9 +507,8 @@ class ConsultationLifecyclePostgresIntegrationTests {
         acceptAppointment(nextId, fixture.doctorUserId());
         recordPayment(currentId, fixture.patientUserId());
         recordPayment(nextId, fixture.secondPatientUserId());
-        checkIn(currentId, fixture.patientUserId());
-        checkIn(nextId, fixture.secondPatientUserId());
-        markArrived(currentId, fixture.doctorUserId());
+        receptionArrive(currentId, fixture.adminUserId());
+        receptionArrive(nextId, fixture.adminUserId());
         startConsultation(currentId, fixture.doctorUserId());
 
         // Simulate an outstanding bill after check-in. Payment is always
@@ -551,7 +547,7 @@ class ConsultationLifecyclePostgresIntegrationTests {
                 UUID.fromString(nextId)
         );
 
-        assertThat(nextRow.get("status")).isEqualTo("CHECKED_IN");
+        assertThat(nextRow.get("status")).isEqualTo("ARRIVED");
         assertThat(nextRow.get("arrived_at")).isNull();
         assertThat(nextRow.get("consultation_started_at")).isNull();
 
@@ -582,9 +578,8 @@ class ConsultationLifecyclePostgresIntegrationTests {
         acceptAppointment(nextId, fixture.doctorUserId());
         recordPayment(currentId, fixture.patientUserId());
         recordPayment(nextId, fixture.secondPatientUserId());
-        checkIn(currentId, fixture.patientUserId());
-        checkIn(nextId, fixture.secondPatientUserId());
-        markArrived(currentId, fixture.doctorUserId());
+        receptionArrive(currentId, fixture.adminUserId());
+        receptionArrive(nextId, fixture.adminUserId());
         startConsultation(currentId, fixture.doctorUserId());
 
         mockMvc.perform(
@@ -602,7 +597,7 @@ class ConsultationLifecyclePostgresIntegrationTests {
         );
 
         assertThat(currentRow.get("status")).isEqualTo("IN_CONSULTATION");
-        assertThat(nextRow.get("status")).isEqualTo("CHECKED_IN");
+        assertThat(nextRow.get("status")).isEqualTo("ARRIVED");
         assertThat(nextRow.get("arrived_at")).isNull();
     }
 
@@ -627,6 +622,12 @@ class ConsultationLifecyclePostgresIntegrationTests {
                         .content("""
                                 {"method": "CASH"}
                                 """)
+        )
+                .andExpect(status().isConflict());
+
+        mockMvc.perform(
+                patch(APPOINTMENTS_URL + "/" + paidAppointmentId + "/cancel")
+                        .with(customerJwt(fixture.patientUserId()))
         )
                 .andExpect(status().isConflict());
 
@@ -673,8 +674,7 @@ class ConsultationLifecyclePostgresIntegrationTests {
         );
         acceptAppointment(completedAppointmentId, fixture.doctorUserId());
         recordPayment(completedAppointmentId, fixture.patientUserId());
-        checkIn(completedAppointmentId, fixture.patientUserId());
-        markArrived(completedAppointmentId, fixture.doctorUserId());
+        receptionArrive(completedAppointmentId, fixture.adminUserId());
         startConsultation(completedAppointmentId, fixture.doctorUserId());
         completeConsultation(completedAppointmentId, fixture.doctorUserId());
 
@@ -832,8 +832,7 @@ class ConsultationLifecyclePostgresIntegrationTests {
 
         acceptAppointment(bookedAppointmentId, fixture.doctorUserId());
         recordPayment(bookedAppointmentId, fixture.patientUserId());
-        checkIn(bookedAppointmentId, fixture.patientUserId());
-        markArrived(bookedAppointmentId, fixture.doctorUserId());
+        receptionArrive(bookedAppointmentId, fixture.adminUserId());
         startConsultation(bookedAppointmentId, fixture.doctorUserId());
         completeConsultation(bookedAppointmentId, fixture.doctorUserId());
 
@@ -976,8 +975,7 @@ class ConsultationLifecyclePostgresIntegrationTests {
 
         acceptAppointment(appointmentId, fixture.doctorUserId());
         recordPayment(appointmentId, fixture.patientUserId());
-        checkIn(appointmentId, fixture.patientUserId());
-        markArrived(appointmentId, fixture.doctorUserId());
+        receptionArrive(appointmentId, fixture.adminUserId());
         startConsultation(appointmentId, fixture.doctorUserId());
 
         // Only the patient owner and assigned doctor gain access once
@@ -1119,18 +1117,15 @@ class ConsultationLifecyclePostgresIntegrationTests {
 
         acceptAppointment(appointmentId, fixture.doctorUserId());
         recordPayment(appointmentId, fixture.patientUserId());
-        checkIn(appointmentId, fixture.patientUserId());
 
-        mockMvc.perform(
-                patch(NOTIFICATIONS_URL + "/read-all")
-                        .with(customerJwt(fixture.patientUserId()))
-        ).andExpect(status().isOk());
-
-        // A doctor action produces another unread notification for the
+        // Reception arrival produces another unread notification for the
         // patient, which can then be cleared in bulk.
         mockMvc.perform(
-                patch(DOCTOR_URL + "/" + appointmentId + "/arrive")
-                        .with(doctorJwt(fixture.doctorUserId()))
+                patch(
+                        "/api/v1/admin/appointments/"
+                                + appointmentId + "/arrive"
+                )
+                        .with(adminJwt(fixture.adminUserId()))
         )
                 .andExpect(status().isOk());
 
@@ -1291,21 +1286,12 @@ class ConsultationLifecyclePostgresIntegrationTests {
         ).andExpect(status().isOk());
     }
 
-    private void markArrived(String appointmentId, UUID doctorUserId)
+    private void receptionArrive(String appointmentId, UUID adminUserId)
             throws Exception {
 
         mockMvc.perform(
-                patch(DOCTOR_URL + "/" + appointmentId + "/arrive")
-                        .with(doctorJwt(doctorUserId))
-        ).andExpect(status().isOk());
-    }
-
-    private void checkIn(String appointmentId, UUID patientUserId)
-            throws Exception {
-
-        mockMvc.perform(
-                patch(APPOINTMENTS_URL + "/" + appointmentId + "/check-in")
-                        .with(customerJwt(patientUserId))
+                patch("/api/v1/admin/appointments/" + appointmentId + "/arrive")
+                        .with(adminJwt(adminUserId))
         ).andExpect(status().isOk());
     }
 

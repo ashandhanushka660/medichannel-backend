@@ -83,7 +83,6 @@ createdAt, updatedAt }`. PII is encrypted at rest.
 | `GET` | `/appointments/me` | Own appointment history |
 | `GET` | `/appointments/{appointmentId}` | Own appointment |
 | `PATCH` | `/appointments/{appointmentId}/cancel` | Cancel before the session |
-| `PATCH` | `/appointments/{appointmentId}/check-in` | `BOOKED → ARRIVED` |
 | `PATCH` | `/appointments/{appointmentId}/hide` | Clear a closed row from this patient's history view |
 
 Booking request:
@@ -154,7 +153,6 @@ Authenticated patient's payment history, newest first.
 | `GET` | `/doctor/profile` | Own doctor profile |
 | `GET` | `/doctor/appointments?date=&status=` | Own appointments |
 | `GET` | `/doctor/appointments/{appointmentId}` | One appointment |
-| `PATCH` | `/doctor/appointments/{appointmentId}/arrive` | Mark arrival |
 | `PATCH` | `/doctor/appointments/{appointmentId}/start` | Start consultation |
 | `PATCH` | `/doctor/appointments/{appointmentId}/complete` | Complete consultation |
 | `PATCH` | `/doctor/appointments/{appointmentId}/no-show` | Mark no-show |
@@ -162,9 +160,11 @@ Authenticated patient's payment history, newest first.
 | `GET` | `/doctor/sessions?date=` | Own sessions |
 
 Rules:
-- Arrival is allowed from `BOOKED` (becomes `ARRIVED`).
-- Start is allowed from `BOOKED`/`ARRIVED`, requires `PAID` and an `OPEN` or
-  `IN_PROGRESS` session; becomes `IN_CONSULTATION`.
+- Reception staff marks a paid, doctor-accepted physical appointment as
+  arrived (`BOOKED → ARRIVED`) through the admin reception endpoint below.
+- A physical consultation starts from `ARRIVED`; an online consultation starts
+  from `BOOKED`. Both require `PAID`, doctor acceptance and an `OPEN` or
+  `IN_PROGRESS` session; each becomes `IN_CONSULTATION`.
 - Complete requires `IN_CONSULTATION`; becomes `COMPLETED`.
 - No-show is allowed from `BOOKED`/`ARRIVED`.
 - Hide is allowed only for `COMPLETED`, `NO_SHOW` or `CANCELLED` rows and only
@@ -300,7 +300,7 @@ endpoints are also available to MANAGER.
 | `GET` | `/admin/stats` | ADMIN | User/appointment/payment totals |
 | `GET` | `/admin/appointments?sessionId=&doctorId=&status=&date=` | ADMIN, MANAGER | Oversight |
 | `GET` | `/admin/appointments/{appointmentId}` | ADMIN, MANAGER | One appointment |
-| `PATCH` | `/admin/appointments/{appointmentId}/arrive` | ADMIN, MANAGER | Mark a booked patient as arrived |
+| `PATCH` | `/admin/appointments/{appointmentId}/arrive` | ADMIN, MANAGER | Reception marks a paid, accepted physical patient as arrived |
 | `GET` | `/admin/payments` | ADMIN | All payments |
 | `GET` | `/admin/appointments/{appointmentId}/payments` | ADMIN, MANAGER | Payments for one appointment |
 

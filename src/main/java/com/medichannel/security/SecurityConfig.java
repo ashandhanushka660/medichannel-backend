@@ -171,10 +171,6 @@ public class SecurityConfig {
                         ).hasAnyRole("MANAGER", "ADMIN", "DOCTOR")
                         .requestMatchers(
                                 HttpMethod.PATCH,
-                                "/api/v1/appointments/*/check-in"
-                        ).hasRole("CUSTOMER")
-                        .requestMatchers(
-                                HttpMethod.PATCH,
                                 "/api/v1/appointments/*/hide"
                         ).hasRole("CUSTOMER")
                         .requestMatchers(

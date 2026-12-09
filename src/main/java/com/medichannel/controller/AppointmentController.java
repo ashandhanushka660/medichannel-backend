@@ -132,18 +132,6 @@ public class AppointmentController {
         );
     }
 
-    @PatchMapping("/{appointmentId}/check-in")
-    public ResponseEntity<AppointmentResponse> checkIn(
-            @AuthenticationPrincipal Jwt jwt,
-            @PathVariable UUID appointmentId
-    ) {
-        UUID userId = UUID.fromString(jwt.getSubject());
-
-        return ResponseEntity.ok(
-                appointmentService.checkIn(userId, appointmentId)
-        );
-    }
-
     /**
      * Audit and notify the other participant when a consultation room is
      * opened. The audit entry contains only ids, time and client IP.

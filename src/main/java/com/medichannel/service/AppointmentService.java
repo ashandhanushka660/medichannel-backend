@@ -455,7 +455,7 @@ public class AppointmentService {
         );
     }
 
-    // PATCH: Cancel an unpaid booking belonging to the signed-in patient.
+    // PATCH: Patients may cancel unpaid bookings before the three-hour cutoff.
     @Transactional
     public AppointmentResponse cancelMyAppointment(
             UUID userId,
@@ -598,65 +598,6 @@ public class AppointmentService {
         }
 
         return cancelMyAppointment(userId, appointmentId, reason);
-    }
-
-    // PATCH: Patient check-in for their own booked appointment.
-    @Transactional
-    public AppointmentResponse checkIn(
-            UUID userId,
-            UUID appointmentId
-    ) {
-        getEligiblePatient(userId);
-
-        Appointment appointment = appointmentRepository
-                .findByIdAndPatient_User_Id(appointmentId, userId)
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Appointment was not found."
-                ));
-
-        if (appointment.getStatus() != AppointmentStatus.BOOKED) {
-            throw new ConflictException(
-                    "Only booked appointments can be checked in."
-            );
-        }
-        if (!"ACCEPTED".equals(appointment.getAcceptanceStatus())) {
-            throw new ConflictException(
-                    "The doctor must accept the appointment before check-in."
-            );
-        }
-        if (appointment.getPaymentStatus() != PaymentStatus.PAID) {
-            throw new ConflictException(
-                    "The appointment must be paid before check-in."
-            );
-        }
-
-        appointment.markCheckedIn(clock.instant());
-        Appointment saved = appointmentRepository.saveAndFlush(
-                appointment
-        );
-
-        notificationService.createOnceForAppointment(
-                saved.getSession().getDoctor().getUser().getId(),
-                NotificationType.APPOINTMENT_ARRIVED,
-                "Patient checked in",
-                "Your patient for appointment #"
-                        + saved.getAppointmentNumber()
-                        + " has checked in and is waiting for arrival confirmation.",
-                saved.getId()
-        );
-
-        auditLogService.log(
-                userId,
-                "CUSTOMER",
-                "Appointment checked in",
-                "Appointment checked in (appointmentId=" + saved.getId() + ")",
-                null,
-                saved.getId()
-        );
-
-        publishQueue(saved);
-
-        return toResponse(saved);
     }
 
     // =========================================================
@@ -993,66 +934,9 @@ public class AppointmentService {
         return toResponse(target);
     }
 
-    @Transactional
-    public DoctorAppointmentResponse markArrived(
-            UUID doctorUserId,
-            UUID appointmentId
-    ) {
-        Appointment appointment = findDoctorAppointment(
-                doctorUserId,
-                appointmentId
-        );
-
-        if (appointment.getStatus() != AppointmentStatus.CHECKED_IN) {
-            throw new ConflictException(
-                    "Only checked-in appointments can be marked as arrived."
-            );
-        }
-        if (!"ACCEPTED".equals(appointment.getAcceptanceStatus())) {
-            throw new ConflictException(
-                    "The doctor must accept the appointment before arrival."
-            );
-        }
-        if (appointment.getPaymentStatus() != PaymentStatus.PAID) {
-            throw new ConflictException(
-                    "The appointment must be paid before arrival."
-            );
-        }
-
-        appointment.markArrived(clock.instant());
-
-        Appointment saved = appointmentRepository.saveAndFlush(
-                appointment
-        );
-
-        notificationService.createOnceForAppointment(
-                saved.getPatient().getUser().getId(),
-                NotificationType.APPOINTMENT_ARRIVED,
-                "Arrival recorded",
-                "Your arrival for appointment #"
-                        + saved.getAppointmentNumber()
-                        + " has been recorded.",
-                saved.getId()
-        );
-
-        auditLogService.log(
-                doctorUserId,
-                "DOCTOR",
-                "Appointment arrived",
-                "Arrival confirmed by doctor (appointmentId=" + saved.getId() + ")",
-                null,
-                saved.getId()
-        );
-
-        publishQueue(saved);
-
-        return toDoctorResponse(saved);
-    }
-
     /**
-     * Reception staff (manager or administrator) marks a booked
-     * appointment as arrived. Unlike the doctor variant this does not
-     * require the caller to own the session.
+     * Reception staff (manager or administrator) marks a booked physical
+     * appointment as arrived without requiring ownership of its session.
      */
     @Transactional
     public AdminAppointmentResponse markArrivedByStaff(UUID appointmentId) {
@@ -1061,9 +945,10 @@ public class AppointmentService {
                         "Appointment not found."
                 ));
 
-        if (appointment.getStatus() != AppointmentStatus.CHECKED_IN) {
+        if (appointment.getStatus() != AppointmentStatus.BOOKED
+                && appointment.getStatus() != AppointmentStatus.CHECKED_IN) {
             throw new ConflictException(
-                    "Only checked-in appointments can be marked as arrived."
+                    "Only booked appointments can be marked as arrived."
             );
         }
         if (!"ACCEPTED".equals(appointment.getAcceptanceStatus())) {
@@ -1074,6 +959,12 @@ public class AppointmentService {
         if (appointment.getPaymentStatus() != PaymentStatus.PAID) {
             throw new ConflictException(
                     "The appointment must be paid before arrival."
+            );
+        }
+        if (appointment.getSession().getConsultationType()
+                != ConsultationType.PHYSICAL) {
+            throw new ConflictException(
+                    "Only physical appointments can be marked as arrived at reception."
             );
         }
 
@@ -1137,17 +1028,13 @@ public class AppointmentService {
         boolean physical = appointment.getSession().getConsultationType()
                 == ConsultationType.PHYSICAL;
 
-        if (physical
-                && appointment.getStatus() != AppointmentStatus.ARRIVED) {
+        if (physical && appointment.getStatus() != AppointmentStatus.ARRIVED) {
             throw new ConflictException(
-                    "Physical consultations require doctor-confirmed arrival before they can start."
+                    "Physical consultations require reception arrival before they can start."
             );
         }
 
-        if (!physical
-                && appointment.getStatus() != AppointmentStatus.BOOKED
-                && appointment.getStatus() != AppointmentStatus.CHECKED_IN
-                && appointment.getStatus() != AppointmentStatus.ARRIVED) {
+        if (!physical && appointment.getStatus() != AppointmentStatus.BOOKED) {
             throw new ConflictException(
                     "The consultation cannot be started from its current status."
             );
@@ -1297,7 +1184,7 @@ public class AppointmentService {
         );
 
         if (appointment.getStatus() != AppointmentStatus.BOOKED
-                && appointment.getStatus() != AppointmentStatus.CHECKED_IN) {
+                && appointment.getStatus() != AppointmentStatus.ARRIVED) {
             throw new ConflictException(
                     "This appointment cannot be marked as a no-show."
             );
@@ -1397,10 +1284,7 @@ public class AppointmentService {
         List<Appointment> waiting = appointmentRepository
                 .findNextWaitingByDoctorUserId(
                         doctorUserId,
-                        List.of(
-                                AppointmentStatus.ARRIVED,
-                                AppointmentStatus.CHECKED_IN
-                        ),
+                        List.of(AppointmentStatus.ARRIVED),
                         List.of(
                                 SessionStatus.OPEN,
                                 SessionStatus.IN_PROGRESS
@@ -1417,17 +1301,6 @@ public class AppointmentService {
                     )) {
                 paymentRequired = true;
             } else {
-                // A paid, accepted patient who has only checked in is
-                // recorded as arrived here, with the same audit and
-                // notifications as the explicit doctor action.
-                if (candidate.getStatus()
-                        == AppointmentStatus.CHECKED_IN) {
-                    markArrived(doctorUserId, candidate.getId());
-                    candidate = appointmentRepository
-                            .findById(candidate.getId())
-                            .orElse(candidate);
-                }
-
                 startConsultation(doctorUserId, candidate.getId());
 
                 Appointment started = appointmentRepository

@@ -137,19 +137,6 @@ public class DoctorPortalController {
         );
     }
 
-    @PatchMapping("/appointments/{appointmentId}/arrive")
-    public ResponseEntity<DoctorAppointmentResponse> markArrived(
-            @AuthenticationPrincipal Jwt jwt,
-            @PathVariable UUID appointmentId
-    ) {
-        return ResponseEntity.ok(
-                appointmentService.markArrived(
-                        userId(jwt),
-                        appointmentId
-                )
-        );
-    }
-
     @PatchMapping("/appointments/{appointmentId}/start")
     public ResponseEntity<DoctorAppointmentResponse> startConsultation(
             @AuthenticationPrincipal Jwt jwt,
