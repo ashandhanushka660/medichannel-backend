@@ -20,8 +20,8 @@ oversight.
 | Patient profiles | ✅ Extended | `PUT /api/v1/patients/me`, encrypted PII |
 | Doctor profiles | ✅ Extended | Doctor self-service profile endpoint |
 | Doctor sessions | ✅ Extended | Update, open/start/complete/cancel, delay, doctor view |
-| Appointments | ✅ Extended | Booking, history, cancellation, check-in |
-| Appointment states | ✅ New | `BOOKED → ARRIVED → IN_CONSULTATION → COMPLETED`, `NO_SHOW`, `CANCELLED` |
+| Appointments | ✅ Extended | Booking, history, cancellation, reception arrival |
+| Appointment states | ✅ New | Physical: `BOOKED → ARRIVED` at reception; online: `BOOKED → IN_CONSULTATION`; then `COMPLETED`, `NO_SHOW` or `CANCELLED` |
 | Payments | ✅ New | Simulated CASH/CARD recording, per-appointment + patient history |
 | Consultation summaries | ✅ New | Doctor-authored, encrypted at rest, patient/staff read rules |
 | Real-time chat | ✅ New | STOMP over WebSocket, persistent history, participant-only |

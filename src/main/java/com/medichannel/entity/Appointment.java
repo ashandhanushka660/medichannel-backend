@@ -218,18 +218,11 @@ public class Appointment {
                 STAFF_CANCELLATION_PREFIX + "CANCELLED";
     }
 
-    /**
-     * Patient-initiated cancellation. Only an unpaid booking may be
-     * cancelled by the patient; the service additionally enforces the
-     * three-hour cut-off using the application clock.
-     */
+    /** Patient cancellation is limited to unpaid, booked appointments. */
     public void cancelForPatient(
         Instant cancellationTime,
         String encryptedCancellationReason
     ) {
-        if (status == AppointmentStatus.CANCELLED) {
-            throw new IllegalStateException("Appointment is already cancelled.");
-        }
         if (status != AppointmentStatus.BOOKED) {
             throw new IllegalStateException(
                     "Only booked appointments can be cancelled."
@@ -413,15 +406,21 @@ public class Appointment {
                     "Check-in time is required."
             );
         }
+        if (session.getConsultationType() != ConsultationType.PHYSICAL) {
+            throw new IllegalStateException(
+                "Only physical appointments can be marked as arrived."
+            );
+        }
 
         this.checkedInAt = checkInTime;
         status = AppointmentStatus.CHECKED_IN;
     }
 
     public void markArrived(Instant arrivalTime) {
-        if (status != AppointmentStatus.CHECKED_IN) {
+        if (status != AppointmentStatus.BOOKED
+                && status != AppointmentStatus.CHECKED_IN) {
             throw new IllegalStateException(
-                    "Only checked-in appointments can be marked as arrived."
+                    "Only booked appointments can be marked as arrived."
             );
         }
         if (!"ACCEPTED".equals(acceptanceStatus)) {
@@ -437,6 +436,11 @@ public class Appointment {
         if (arrivalTime == null) {
             throw new IllegalArgumentException(
                 "Arrival time is required."
+            );
+        }
+        if (session.getConsultationType() != ConsultationType.PHYSICAL) {
+            throw new IllegalStateException(
+                    "Only physical appointments can be marked as arrived."
             );
         }
 
@@ -462,7 +466,7 @@ public class Appointment {
         if (physical) {
             if (status != AppointmentStatus.ARRIVED) {
                 throw new IllegalStateException(
-                        "Physical consultations require doctor-confirmed arrival before they can start."
+                        "Physical consultations require reception arrival before they can start."
                 );
             }
         } else if (status != AppointmentStatus.BOOKED
@@ -479,7 +483,8 @@ public class Appointment {
             );
         }
 
-        if (status != AppointmentStatus.ARRIVED) {
+        if (!physical && status == AppointmentStatus.CHECKED_IN) {
+            // Preserve timestamps for pre-reception online check-ins.
             this.arrivedAt = startTime;
         }
 
@@ -513,7 +518,8 @@ public class Appointment {
 
     public void markNoShow() {
         if (status != AppointmentStatus.BOOKED
-                && status != AppointmentStatus.CHECKED_IN) {
+                && status != AppointmentStatus.CHECKED_IN
+                && status != AppointmentStatus.ARRIVED) {
             throw new IllegalStateException(
                 "This appointment cannot be marked as a no-show."
             );

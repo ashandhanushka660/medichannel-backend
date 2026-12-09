@@ -306,26 +306,11 @@ class WorkflowNotificationUnitTests {
     }
 
     @Test
-    void patientCheckInNotifiesAssignedDoctor() {
+    void receptionArrivalNotifiesBothPatientAndAssignedDoctor() {
+        when(appointment.getStatus()).thenReturn(AppointmentStatus.BOOKED);
         when(appointment.getAcceptanceStatus()).thenReturn("ACCEPTED");
         when(appointment.getPaymentStatus()).thenReturn(PaymentStatus.PAID);
-        when(appointmentRepository.saveAndFlush(appointment)).thenReturn(appointment);
-
-        appointmentService.checkIn(patientUserId, appointmentId);
-
-        ArgumentCaptor<Notification> captor = ArgumentCaptor.forClass(Notification.class);
-        verify(notificationRepository).saveAndFlush(captor.capture());
-        Notification saved = captor.getValue();
-        assertEquals(doctorUserId, saved.getUser().getId());
-        assertEquals("Patient checked in", saved.getTitle());
-        assertTrue(saved.getMessage().contains("has checked in"));
-    }
-
-    @Test
-    void staffArrivalNotifiesBothPatientAndAssignedDoctor() {
-        when(appointment.getStatus()).thenReturn(AppointmentStatus.CHECKED_IN);
-        when(appointment.getAcceptanceStatus()).thenReturn("ACCEPTED");
-        when(appointment.getPaymentStatus()).thenReturn(PaymentStatus.PAID);
+        when(session.getConsultationType()).thenReturn(ConsultationType.PHYSICAL);
         when(appointmentRepository.saveAndFlush(appointment)).thenReturn(appointment);
 
         appointmentService.markArrivedByStaff(appointmentId);
@@ -345,7 +330,7 @@ class WorkflowNotificationUnitTests {
 
     @Test
     void consultationStartNotifiesPatientWithReadyMessage() {
-        when(appointment.getStatus()).thenReturn(AppointmentStatus.ARRIVED);
+        when(appointment.getStatus()).thenReturn(AppointmentStatus.BOOKED);
         when(appointment.getAcceptanceStatus()).thenReturn("ACCEPTED");
         when(appointment.getPaymentStatus()).thenReturn(PaymentStatus.PAID);
         when(appointmentRepository.saveAndFlush(appointment)).thenReturn(appointment);
@@ -358,6 +343,18 @@ class WorkflowNotificationUnitTests {
         assertEquals(patientUserId, saved.getUser().getId());
         assertEquals(NotificationType.CONSULTATION_STARTED, saved.getType());
         assertEquals("Your online consultation is ready. You can join now.", saved.getMessage());
+    }
+
+    @Test
+    void consultationStartAcceptsLegacyOnlineCheckInStatus() {
+        when(appointment.getStatus()).thenReturn(AppointmentStatus.CHECKED_IN);
+        when(appointment.getAcceptanceStatus()).thenReturn("ACCEPTED");
+        when(appointment.getPaymentStatus()).thenReturn(PaymentStatus.PAID);
+        when(appointmentRepository.saveAndFlush(appointment)).thenReturn(appointment);
+
+        appointmentService.startConsultation(doctorUserId, appointmentId);
+
+        verify(appointment).startConsultation(FIXED_NOW);
     }
 
     @Test

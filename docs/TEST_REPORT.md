@@ -1,5 +1,7 @@
 # MediChannel Backend — Test Report
 
+## Historical run (11 November 2026)
+
 **Command:** `./mvnw test`
 **Result:** **53 tests · 0 failures · 0 errors · 0 skipped — BUILD SUCCESS**
 **Date:** 11 November 2026
@@ -24,49 +26,65 @@
 | `WebSocketSecurityInterceptorTests` (new) | 12 | 0 | 0 | 0 |
 | **TOTAL** | **53** | **0** | **0** | **0** |
 
-Baseline was 27 tests; 26 tests were added. No existing test was altered to
-weaken coverage — the only edits to existing Postgres test classes were enabling
-Flyway so the new migrations are applied and schema-validated.
+Baseline was 27 tests; 26 tests were added. This table records the results
+reported on 11 November 2026 and is retained as a historical snapshot.
 
 ---
 
-## 2. What the new tests prove
+## Latest validation (9 December 2026)
 
-### `ConsultationLifecyclePostgresIntegrationTests` — 8 tests
+- `mvn clean -DskipTests package`: passed; main and test sources compiled.
+- `mvn '-Dtest=*UnitTests' test`: 126 tests passed.
+- `mvn -Dtest=ConsultationLifecyclePostgresIntegrationTests test`: could not
+  start because PostgreSQL at `127.0.0.1:55432` refused the connection.
+
+The table above is a historical run, not the result of the latest validation.
+
+---
+
+## 2. Current consultation integration-test coverage
+
+`ConsultationLifecyclePostgresIntegrationTests` contains 15 tests. The class
+compiles, but its PostgreSQL tests have not run in the current environment.
 
 1. **Full lifecycle**
-   Book → check-in (`ARRIVED`) → start blocked before payment → simulated card
-   payment → start (`IN_CONSULTATION`) → complete (`COMPLETED`).
+   Reception arrival and consultation start are rejected before payment; after
+   simulated card payment, reception records `ARRIVED`, then the doctor starts
+   (`IN_CONSULTATION`) and completes (`COMPLETED`).
    Asserts persisted status, payment status, all lifecycle timestamps, payment
    history, patient/doctor payment endpoints, and notification types. Repeated
-   `arrive`/`start`/`complete`/`no-show` calls after completion return `409`
+   `start`/`complete`/`no-show` calls after completion return `409`
    (not `500`).
-2. **Duplicate and terminal payments**
+2. **Queue advancement** Physical reception-arrived appointments and eligible
+   online `BOOKED` appointments advance in chronological order.
+3. **No-show** An accepted, reception-arrived appointment can be recorded as
+   `NO_SHOW`.
+4. **Duplicate and terminal payments**
    Second payment on a paid appointment → `409`. Payment on a cancelled
    appointment → `409`.
-3. **Consultation summaries**
+5. **Consultation summaries**
    Non-assigned doctor → `403`; patient → `403`; assigned doctor before
    completion → `409`; successful creation returns decrypted clinical text;
    the database ciphertext does not contain the diagnosis; patient can read;
    unrelated patient → `403`; admin can read; update works; duplicate → `409`.
-4. **Reviews**
+6. **Reviews**
    Before completion → `409`; non-owner → `403`; rating `0` → `400`; valid
    review → `201`; duplicate → `409`; patient history; public average and count;
    doctor receives `REVIEW_RECEIVED`.
-5. **Chat privacy and integrity**
+7. **Chat privacy and integrity**
    Patient and assigned doctor can read history; another patient and an admin
    are rejected; messages persist with server-derived sender role/name; ordering
    is correct; third-party injection throws `ForbiddenOperationException`;
    cancelled appointment rejects new messages with `ConflictException`;
    `ConsultationAccessService` grants access only to the two participants.
-6. **Notifications**
+8. **Notifications**
    Booking creates one unread notification; unread count; another user cannot
-   mark it read (`404`); owner can; doctor arrival creates a new unread item;
+   mark it read (`404`); owner can; reception arrival creates a new unread item;
    mark-all-read clears it.
-7. **Doctor portal restrictions**
+9. **Doctor portal restrictions**
    Customer/admin → `403` on `/api/v1/doctor/**`; doctor profile succeeds;
    doctor cannot use customer appointment routes.
-8. **Patient profile update**
+10. **Patient profile update**
    `PUT /api/v1/patients/me` returns plaintext, while `first_name_encrypted`
    and `phone_encrypted` in PostgreSQL do not contain the submitted values.
 

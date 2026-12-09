@@ -15,6 +15,7 @@ import org.springframework.stereotype.Repository;
 
 import com.medichannel.entity.Appointment;
 import com.medichannel.enums.AppointmentStatus;
+import com.medichannel.enums.ConsultationType;
 import com.medichannel.enums.PaymentStatus;
 import com.medichannel.enums.SessionStatus;
 
@@ -161,18 +162,22 @@ public interface AppointmentRepository
             );
 
     /**
-     * The doctor's waiting patients in one strict chronological queue. A
-     * lower session date always comes before a future one; within a session
-     * the database-allocated appointment number decides the order. This is
-     * the only source used when advancing, so a later appointment can never
-     * jump ahead of an earlier one.
+     * The doctor's waiting patients in one strict chronological queue:
+     * physical patients after reception arrival and online patients while
+     * booked. Within that set, earlier sessions and appointment numbers win.
      */
     @Query("""
             SELECT a
             FROM Appointment a
             JOIN a.session s
             WHERE s.doctor.user.id = :doctorUserId
-              AND a.status IN :statuses
+              AND (
+                    (s.consultationType = :physicalType
+                     AND a.status = :physicalStatus)
+                    OR
+                    (s.consultationType = :onlineType
+                     AND a.status IN :onlineStatuses)
+              )
               AND a.doctorHiddenAt IS NULL
               AND s.status IN :sessionStatuses
             ORDER BY s.sessionDate ASC,
@@ -182,7 +187,10 @@ public interface AppointmentRepository
             """)
     List<Appointment> findNextWaitingByDoctorUserId(
             @Param("doctorUserId") UUID doctorUserId,
-            @Param("statuses") Collection<AppointmentStatus> statuses,
+            @Param("physicalType") ConsultationType physicalType,
+            @Param("physicalStatus") AppointmentStatus physicalStatus,
+            @Param("onlineType") ConsultationType onlineType,
+            @Param("onlineStatuses") Collection<AppointmentStatus> onlineStatuses,
             @Param("sessionStatuses") Collection<SessionStatus> sessionStatuses
     );
 
