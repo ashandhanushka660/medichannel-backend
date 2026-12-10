@@ -25,6 +25,9 @@ public record UpdateDoctorRequest(
         @Size(max = 255)
         String qualification,
 
+        @Size(max = 4000)
+        String biography,
+
         @NotNull
         UUID specialisationId,
 

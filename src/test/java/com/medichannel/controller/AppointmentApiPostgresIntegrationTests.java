@@ -400,7 +400,7 @@ class AppointmentApiPostgresIntegrationTests {
     }
 
     @Test
-    void patientCanPayBeforeAcceptanceAndCancelAPaidBooking()
+    void patientCanPayBeforeAcceptanceButCannotCancelAPaidBooking()
             throws Exception {
 
         TestFixture fixture = createFixture();
@@ -457,8 +457,11 @@ class AppointmentApiPostgresIntegrationTests {
                                 {"reason": "Changed my mind"}
                                 """)
         )
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("CANCELLED"));
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message")
+                        .value(org.hamcrest.Matchers.containsString(
+                                "Paid appointments cannot be cancelled"
+                        )));
     }
 
     @Test

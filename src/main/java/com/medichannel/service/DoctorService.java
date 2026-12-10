@@ -223,7 +223,7 @@ public class DoctorService {
                 normalizeRequiredText(request.lastName(), "Last name"),
                 registrationNumber,
                 normalizeOptionalText(request.qualification()),
-                doctor.getBiography(),
+                normalizeOptionalText(request.biography()),
                 request.consultationFee()
         );
 

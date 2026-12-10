@@ -31,6 +31,10 @@ public final class ClinicSchedule {
     public static final int PHYSICAL_BOOKING_CLOSE_MINUTES = 60;
     public static final int ONLINE_BOOKING_CLOSE_MINUTES = 30;
 
+    // BR-07: a patient may cancel an unpaid appointment until three hours
+    // before the session starts. Paid appointments are handled by staff.
+    public static final int PATIENT_CANCELLATION_CUTOFF_MINUTES = 180;
+
     private ClinicSchedule() {
     }
 

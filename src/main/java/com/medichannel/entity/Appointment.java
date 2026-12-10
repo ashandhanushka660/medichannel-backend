@@ -218,7 +218,10 @@ public class Appointment {
                 STAFF_CANCELLATION_PREFIX + "CANCELLED";
     }
 
-    /** Patient cancellation is allowed before the session cutoff, paid or not. */
+    /**
+     * BR-07: a patient may cancel only an unpaid appointment. The service
+     * layer additionally enforces the three-hour deadline.
+     */
     public void cancelForPatient(
         Instant cancellationTime,
         String encryptedCancellationReason
@@ -228,6 +231,11 @@ public class Appointment {
                 || status == AppointmentStatus.NO_SHOW) {
             throw new IllegalStateException(
                     "This appointment is no longer cancellable."
+            );
+        }
+        if (paymentStatus != PaymentStatus.PENDING) {
+            throw new IllegalStateException(
+                    "Paid appointments cannot be cancelled by the patient."
             );
         }
         if (cancellationTime == null) {

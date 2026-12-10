@@ -468,8 +468,9 @@ public class AppointmentService {
         );
     }
 
-    // PATCH: Patients may cancel unpaid or paid appointments before the
-    // consultation-period cutoff.
+    // PATCH: BR-07. A patient may cancel an unpaid appointment until three
+    // hours before the session starts. Paid appointments must be handled by
+    // hospital staff so any refund can be recorded.
     @Transactional
     public AppointmentResponse cancelMyAppointment(
             UUID userId,
@@ -497,16 +498,20 @@ public class AppointmentService {
             );
         }
 
+        if (appointment.getPaymentStatus() == PaymentStatus.PAID) {
+            throw new ConflictException(
+                    "Paid appointments cannot be cancelled by the patient. "
+                            + "Please contact the hospital to arrange a refund."
+            );
+        }
+
         DoctorSession session = appointment.getSession();
         LocalDateTime sessionStart = LocalDateTime.of(
                 session.getSessionDate(),
                 session.getStartTime()
         );
-        int cutoffMinutes = ClinicSchedule.bookingCloseMinutes(
-                session.getConsultationType()
-        );
         LocalDateTime cancellationDeadline = sessionStart.minusMinutes(
-                cutoffMinutes
+                ClinicSchedule.PATIENT_CANCELLATION_CUTOFF_MINUTES
         );
         LocalDateTime now = LocalDateTime.now(
                 clock.withZone(TimeConfiguration.APPLICATION_ZONE)
@@ -514,9 +519,9 @@ public class AppointmentService {
 
         if (now.isAfter(cancellationDeadline)) {
             throw new ConflictException(
-                    "Appointments can only be cancelled at least "
-                            + cutoffMinutes
-                            + " minutes before the session starts."
+                    "Unpaid appointments can only be cancelled at least "
+                            + (ClinicSchedule.PATIENT_CANCELLATION_CUTOFF_MINUTES / 60)
+                            + " hours before the session starts."
             );
         }
 
@@ -540,10 +545,6 @@ public class AppointmentService {
         );
 
         notifyAppointmentCancelled(saved);
-        if (saved.getPaymentStatus() == PaymentStatus.PAID) {
-            notifyManualRefundRequired(saved);
-        }
-
         publishQueue(saved);
 
         auditLogService.log(
