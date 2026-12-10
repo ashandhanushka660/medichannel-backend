@@ -25,7 +25,8 @@ import com.medichannel.repository.PaymentRepository;
 import com.medichannel.repository.UserRepository;
 
 /**
- * Records appointment payments.
+ * Records appointment payments for booked requests, including those awaiting
+ * doctor acceptance.
  *
  * IMPORTANT: MediChannel does not integrate a real payment gateway.
  * A CARD payment recorded through this service is a simulated
@@ -105,9 +106,11 @@ public class PaymentService {
             );
         }
 
-        if (!"ACCEPTED".equals(appointment.getAcceptanceStatus())) {
+        String acceptanceStatus = appointment.getAcceptanceStatus();
+        if (!"PENDING".equals(acceptanceStatus)
+                && !"ACCEPTED".equals(acceptanceStatus)) {
             throw new ConflictException(
-                    "The doctor must accept the appointment before payment."
+                    "Only pending or accepted appointments can be paid."
             );
         }
 

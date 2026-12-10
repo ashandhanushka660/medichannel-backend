@@ -779,12 +779,6 @@ public class AppointmentService {
                     "This appointment has already been accepted or declined."
             );
         }
-        if (appointment.getPaymentStatus() != PaymentStatus.PENDING) {
-            throw new ConflictException(
-                    "An appointment that is already paid cannot be accepted."
-            );
-        }
-
         appointment.acceptByDoctor(clock.instant());
         Appointment saved = appointmentRepository.saveAndFlush(appointment);
 
@@ -795,7 +789,8 @@ public class AppointmentService {
                 appointment.getPatient().getUser().getId(),
                 NotificationType.APPOINTMENT_BOOKED,
                 "Appointment Accepted",
-                "Your appointment has been accepted by the doctor for " + when + ". Payment is now available.",
+                "Your appointment has been accepted by the doctor for " + when
+                        + ". You can pay now if you have not already paid.",
                 appointment.getId()
         );
 
@@ -834,12 +829,6 @@ public class AppointmentService {
                     "This appointment has already been accepted or declined."
             );
         }
-        if (appointment.getPaymentStatus() != PaymentStatus.PENDING) {
-            throw new ConflictException(
-                    "An appointment that is already paid cannot be declined."
-            );
-        }
-
         String trimmedReason = reason == null ? "" : reason.trim();
         if (trimmedReason.isBlank()) {
             throw new IllegalArgumentException(
@@ -858,14 +847,24 @@ public class AppointmentService {
 
         String when = appointment.getSession().getSessionDate()
                 + " at " + appointment.getSession().getStartTime();
+        String declineMessage = "Your appointment could not be accepted for "
+                + when + ".";
+        if (saved.getPaymentStatus() == PaymentStatus.PAID) {
+            declineMessage += " The clinic has been notified to process a manual refund.";
+        } else {
+            declineMessage += " Please book another session.";
+        }
 
         notificationService.createOnceForAppointment(
                 appointment.getPatient().getUser().getId(),
                 NotificationType.APPOINTMENT_CANCELLED,
                 "Appointment Declined",
-                "Your appointment could not be accepted for " + when + ". Please book another session.",
+                declineMessage,
                 appointment.getId()
         );
+        if (saved.getPaymentStatus() == PaymentStatus.PAID) {
+            notifyManualRefundRequired(saved);
+        }
 
         publishQueue(saved);
 
@@ -1569,9 +1568,9 @@ public class AppointmentService {
     }
 
     private void notifyManualRefundRequired(Appointment appointment) {
-        String message = "Patient cancelled paid appointment #"
+        String message = "Paid appointment #"
                 + appointment.getAppointmentNumber()
-                + " for " + appointment.getSession().getSessionDate()
+                + " was cancelled for " + appointment.getSession().getSessionDate()
                 + " at " + appointment.getSession().getStartTime()
                 + ". Process the refund manually.";
         java.util.stream.Stream.concat(

@@ -400,7 +400,7 @@ class AppointmentApiPostgresIntegrationTests {
     }
 
     @Test
-    void patientCancellationRequiresAReasonAndAnUnpaidBooking()
+    void patientCanPayBeforeAcceptanceAndCancelAPaidBooking()
             throws Exception {
 
         TestFixture fixture = createFixture();
@@ -435,12 +435,6 @@ class AppointmentApiPostgresIntegrationTests {
                 .andExpect(status().isBadRequest());
 
         mockMvc.perform(
-                patch("/api/v1/doctor/appointments/" + appointmentId + "/accept")
-                        .with(doctorJwt(doctorUserId(fixture.sessionId())))
-        ).andExpect(status().isOk());
-
-        // Once paid, the patient can no longer cancel the appointment.
-        mockMvc.perform(
                 post(APPOINTMENTS_URL + "/" + appointmentId + "/payments")
                         .with(customerJwt(fixture.patientUserId()))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -451,6 +445,11 @@ class AppointmentApiPostgresIntegrationTests {
                 .andExpect(status().isCreated());
 
         mockMvc.perform(
+                patch("/api/v1/doctor/appointments/" + appointmentId + "/accept")
+                        .with(doctorJwt(doctorUserId(fixture.sessionId())))
+        ).andExpect(status().isOk());
+
+        mockMvc.perform(
                 patch(APPOINTMENTS_URL + "/" + appointmentId + "/cancel")
                         .with(customerJwt(fixture.patientUserId()))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -458,7 +457,8 @@ class AppointmentApiPostgresIntegrationTests {
                                 {"reason": "Changed my mind"}
                                 """)
         )
-                .andExpect(status().isConflict());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
     }
 
     @Test

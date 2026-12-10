@@ -281,11 +281,6 @@ public class Appointment {
                     "This appointment has already been accepted or declined."
             );
         }
-        if (paymentStatus != PaymentStatus.PENDING) {
-            throw new IllegalStateException(
-                    "An appointment that is already paid cannot be accepted."
-            );
-        }
         if (time == null) {
             throw new IllegalArgumentException(
                     "Acceptance time is required."
@@ -307,11 +302,6 @@ public class Appointment {
         if (!"PENDING".equals(acceptanceStatus)) {
             throw new IllegalStateException(
                     "This appointment has already been accepted or declined."
-            );
-        }
-        if (paymentStatus != PaymentStatus.PENDING) {
-            throw new IllegalStateException(
-                    "An appointment that is already paid cannot be declined."
             );
         }
         if (time == null) {
@@ -360,9 +350,10 @@ public class Appointment {
             );
         }
 
-        if (!"ACCEPTED".equals(acceptanceStatus)) {
+        if (!"PENDING".equals(acceptanceStatus)
+                && !"ACCEPTED".equals(acceptanceStatus)) {
             throw new IllegalStateException(
-                    "The doctor must accept the appointment before payment."
+                    "Only pending or accepted appointments can be paid."
             );
         }
 

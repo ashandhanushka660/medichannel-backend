@@ -119,8 +119,10 @@ online cancellations close 30 minutes before. Patients may cancel unpaid or
 paid appointments before that cutoff; paid cancellations notify clinic staff
 for manual refund processing. Completed and no-show appointments cannot be
 cancelled. The database allocates queue numbers atomically; cancelled numbers
-are never reused. Doctor acceptance remains required before payment is
-available. Only manager/admin users can delay a queue.
+are never reused. Patients may pay while doctor acceptance is pending or after
+the doctor accepts. If the doctor declines a paid appointment, clinic staff
+are notified to process a manual refund. Only manager/admin users can delay a
+queue.
 
 Preferred-slot request:
 
@@ -162,7 +164,9 @@ paymentReference, paidAt, createdAt }`.
 
 **Simulated payment:** no card number, CVV or gateway token is accepted or
 stored. `CARD` is a recorded method only. Duplicate, cancelled, no-show and
-already-paid appointments return `409`.
+already-paid appointments return `409`. Payment is available while doctor
+acceptance is pending or after acceptance. A paid booking declined by the
+doctor is cancelled and clinic staff are notified to process a manual refund.
 
 ### `GET /api/v1/appointments/{appointmentId}/payments`
 Patient owner, assigned doctor or staff. Returns payment history.

@@ -254,6 +254,7 @@ class WorkflowNotificationUnitTests {
 
     @Test
     void doctorAcceptanceNotifiesPatient() {
+        when(appointment.getPaymentStatus()).thenReturn(PaymentStatus.PAID);
         when(appointmentRepository.saveAndFlush(appointment)).thenReturn(appointment);
 
         appointmentService.acceptAppointmentByDoctor(doctorUserId, appointmentId);
@@ -269,22 +270,46 @@ class WorkflowNotificationUnitTests {
     @Test
     void doctorDeclineNotifiesPatientWithoutPrivateStaffNotes() {
         String privateNotes = "Doctor overbooked; internal scheduling note";
+        UUID managerUserId = UUID.randomUUID();
+        User manager = mock(User.class);
+        when(manager.getId()).thenReturn(managerUserId);
+        when(manager.getAccountStatus()).thenReturn("ACTIVE");
+        when(userRepository.findAllByRole_NameOrderByCreatedAtDesc("MANAGER"))
+                .thenReturn(List.of(manager));
+        when(userRepository.findAllByRole_NameOrderByCreatedAtDesc("ADMIN"))
+                .thenReturn(List.of());
+        when(userRepository.findById(managerUserId)).thenReturn(Optional.of(manager));
+        when(notificationRepository
+                .existsByAppointment_IdAndUser_IdAndTypeAndTitle(
+                        any(), any(), any(), any()
+                )).thenReturn(false);
+        when(appointment.getPaymentStatus()).thenReturn(PaymentStatus.PAID);
         when(appointmentRepository.saveAndFlush(appointment)).thenReturn(appointment);
 
         appointmentService.declineAppointmentByDoctor(doctorUserId, appointmentId, privateNotes);
 
         ArgumentCaptor<Notification> captor = ArgumentCaptor.forClass(Notification.class);
-        verify(notificationRepository).saveAndFlush(captor.capture());
-        Notification saved = captor.getValue();
-        assertEquals(patientUserId, saved.getUser().getId());
-        assertEquals("Appointment Declined", saved.getTitle());
-        assertTrue(saved.getMessage().contains("Your appointment could not be accepted"));
-        assertFalse(saved.getMessage().contains(privateNotes));
+        verify(notificationRepository, times(2)).saveAndFlush(captor.capture());
+        List<Notification> created = captor.getAllValues();
+        Notification patientNotice = created.stream()
+                .filter(n -> n.getTitle().equals("Appointment Declined"))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(patientUserId, patientNotice.getUser().getId());
+        assertTrue(patientNotice.getMessage().contains("Your appointment could not be accepted"));
+        assertTrue(patientNotice.getMessage().contains("notified to process a manual refund"));
+        assertFalse(patientNotice.getMessage().contains(privateNotes));
+
+        Notification refundNotice = created.stream()
+                .filter(n -> n.getTitle().equals("Manual refund required"))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(managerUserId, refundNotice.getUser().getId());
+        assertTrue(refundNotice.getMessage().contains("Process the refund manually."));
     }
 
     @Test
     void paymentRecordsExpectedNotificationsForPatientAndDoctor() {
-        when(appointment.getAcceptanceStatus()).thenReturn("ACCEPTED");
         when(paymentRepository.existsByAppointment_IdAndStatus(appointmentId, PaymentTransactionStatus.COMPLETED))
                 .thenReturn(false);
         when(paymentRepository.saveAndFlush(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
